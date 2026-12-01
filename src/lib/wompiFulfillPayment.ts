@@ -1,25 +1,9 @@
-import { WompiPaymentIntentStatus } from "@prisma/client";
-import { UserType } from "@prisma/client";
+import { WompiPaymentIntentStatus, WompiPaymentKind, WalletPaymentSource } from "@prisma/client";
 import { generateMixedId } from "./generateMixedId.js";
 import { normalizeIdDocumentNumber } from "./clientPayments.js";
 import { prisma } from "./prisma.js";
-
-async function resolveRegistrarUserId(): Promise<string> {
-  const fromEnv = process.env.WOMPI_REGISTRAR_USER_ID?.trim();
-  if (fromEnv) {
-    const row = await prisma.user.findUnique({ where: { id: fromEnv }, select: { id: true } });
-    if (row) return row.id;
-  }
-  const admin = await prisma.user.findFirst({
-    where: { userType: { in: [UserType.ADMIN, UserType.ANALYST] } },
-    orderBy: { createdAt: "asc" },
-    select: { id: true },
-  });
-  if (!admin) {
-    throw new Error("No hay usuario ADMIN/ANALYST para registrar pagos Wompi");
-  }
-  return admin.id;
-}
+import { isWalletEngineEnabled } from "./walletFeature.js";
+import { registerWalletPayment, resolveRegistrarUserId } from "./walletPayments.js";
 
 export async function fulfillWompiTransaction(input: {
   reference: string;
@@ -33,7 +17,10 @@ export async function fulfillWompiTransaction(input: {
     return;
   }
 
-  if (intent.status === WompiPaymentIntentStatus.APPROVED && intent.clientPaymentId) {
+  if (
+    intent.status === WompiPaymentIntentStatus.APPROVED &&
+    (intent.clientPaymentId || intent.walletPaymentId)
+  ) {
     return;
   }
 
@@ -60,6 +47,32 @@ export async function fulfillWompiTransaction(input: {
     await prisma.wompiPaymentIntent.update({
       where: { id: intent.id },
       data: { status: WompiPaymentIntentStatus.ERROR, wompiTransactionId: input.wompiTransactionId },
+    });
+    return;
+  }
+
+  if (intent.kind === WompiPaymentKind.WALLET_ABONO && isWalletEngineEnabled()) {
+    const registrarId = await resolveRegistrarUserId();
+    const result = await registerWalletPayment({
+      userId: intent.userId,
+      amountCop: intent.amountCop,
+      paidAt: new Date(),
+      source: WalletPaymentSource.WOMPI,
+      paymentMethod: "wompi",
+      paymentReference: input.wompiTransactionId,
+      registeredByUserId: registrarId,
+      notes: "wompi:wallet_abono",
+      mirrorClientPayment: true,
+    });
+
+    await prisma.wompiPaymentIntent.update({
+      where: { id: intent.id },
+      data: {
+        status: WompiPaymentIntentStatus.APPROVED,
+        wompiTransactionId: input.wompiTransactionId,
+        walletPaymentId: result.paymentId,
+        clientPaymentId: result.clientPaymentId,
+      },
     });
     return;
   }

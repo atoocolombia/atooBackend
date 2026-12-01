@@ -35,6 +35,9 @@ import { trainingVideosRouter } from "./routes/trainingVideos.js";
 import { listSupportKnowledgeInventory } from "./lib/supportKnowledgePaths.js";
 import { whatsappWebhookRouter } from "./routes/whatsappWebhook.js";
 import { wompiWebhookRouter } from "./routes/wompiWebhook.js";
+import { walletRouter } from "./routes/wallet.js";
+import { adminWalletRouter } from "./routes/adminWallet.js";
+import { isWalletEngineEnabled } from "./lib/walletFeature.js";
 import { DEPRECATED_GEMINI_MODELS, resolveGeminiModelChain } from "./lib/geminiModels.js";
 import { pingGemini } from "./lib/geminiChainedContent.js";
 import { requireAuth, requireAdmin, requireSelfUserParam, requireRole } from "./middleware/auth.js";
@@ -105,6 +108,7 @@ app.get("/health", (_req, res) => {
     ok: true,
     service: "landing-backend",
     env: appEnv || process.env.NODE_ENV || "unknown",
+    walletEngineV1: isWalletEngineEnabled(),
   });
 });
 
@@ -221,6 +225,8 @@ app.use("/api/v1/analyst/billing", analystBillingExtrasRouter);
 app.use("/api/v1/analyst/gps-reports", analystGpsReportsRouter);
 app.use("/api/v1/admin/service-offers", adminServiceOffersRouter);
 app.use("/api/v1/client/payments", clientPaymentsRouter);
+app.use("/api/v1/wallet", walletRouter);
+app.use("/api/v1/admin/wallet", adminWalletRouter);
 app.use("/api/v1/client/billing", clientBillingRouter);
 app.use("/api/v1/client/gps-report", clientGpsReportRouter);
 app.use("/api/v1/delivery-confirm", deliveryConfirmationRouter);

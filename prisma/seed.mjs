@@ -641,6 +641,61 @@ async function seedClientDemo() {
   });
 
   console.log('Cliente demo listo: cliente@gmail.com');
+  await seedWalletCarteraDemo(client);
+}
+
+/** Contrato de cartera para pruebas Wompi (requiere SEED_WALLET_DEMO=true y migración wallet). */
+async function seedWalletCarteraDemo(client) {
+  if (process.env.SEED_WALLET_DEMO !== 'true' && process.env.SEED_WALLET_DEMO !== '1') {
+    return;
+  }
+  if (!client) return;
+
+  const rate = await prisma.vehicleRate.upsert({
+    where: { code: 'DEMO_NAMMI_50K' },
+    update: {
+      label: 'Nammi demo cartera',
+      vehicleCategory: 'NAMMI',
+      weeklyCanonCop: 50_000,
+      includedKm: 5500,
+      extraKmRateCop: 400,
+      active: true,
+    },
+    create: {
+      id: 'RATE-DEMO-50K',
+      code: 'DEMO_NAMMI_50K',
+      label: 'Nammi demo cartera',
+      vehicleCategory: 'NAMMI',
+      weeklyCanonCop: 50_000,
+      includedKm: 5500,
+      extraKmRateCop: 400,
+      validFrom: new Date(),
+      active: true,
+    },
+  });
+
+  await prisma.fleetContract.upsert({
+    where: { userId: client.id },
+    update: {
+      vehiclePlate: 'DEMO-205',
+      vehicleCategory: 'NAMMI',
+      vehicleRateId: rate.id,
+      status: 'ACTIVE',
+    },
+    create: {
+      id: 'FC-DEMO-CLIENTE',
+      userId: client.id,
+      vehiclePlate: 'DEMO-205',
+      vehicleCategory: 'NAMMI',
+      vehicleRateId: rate.id,
+      startedAt: new Date(Date.now() - 90 * 86400000),
+      status: 'ACTIVE',
+      exemptWeeksTotal: 4,
+      exemptWeeksUsed: 0,
+    },
+  });
+
+  console.log('Cartera demo: contrato y tarifa 50.000 para cliente@gmail.com');
 }
 
 async function main() {

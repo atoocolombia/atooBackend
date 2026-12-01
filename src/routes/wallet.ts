@@ -1,0 +1,67 @@
+import { Router } from "express";
+import { buildWalletAccount } from "../lib/walletAccount.js";
+import { isWalletEngineEnabled } from "../lib/walletFeature.js";
+import { createWalletWompiWidgetSession } from "../lib/walletWompi.js";
+import { requireAuth, requireRole } from "../middleware/auth.js";
+
+export const walletRouter = Router();
+
+walletRouter.use(requireAuth, requireRole("USER", "ADMIN"));
+
+walletRouter.get("/account", async (req, res, next) => {
+  try {
+    if (!isWalletEngineEnabled()) {
+      res.status(404).json({ error: "Motor de cartera no está activo en este entorno" });
+      return;
+    }
+
+    const account = await buildWalletAccount(req.auth!.id);
+    if (!account) {
+      res.status(404).json({
+        error: "No tienes contrato de cartera activo. Si acabas de incorporarte, contacta a atoo.",
+      });
+      return;
+    }
+
+    res.json({ account });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** Wompi: abono parcial o total contra saldo pendiente (FIFO al confirmar webhook). */
+walletRouter.post("/wompi/session", async (req, res, next) => {
+  try {
+    if (!isWalletEngineEnabled()) {
+      res.status(404).json({ error: "Motor de cartera no está activo en este entorno" });
+      return;
+    }
+
+    const { amountCop, redirectUrl } = req.body as { amountCop?: number | string; redirectUrl?: string };
+    const parsedAmount =
+      amountCop == null || amountCop === ""
+        ? undefined
+        : typeof amountCop === "number"
+          ? amountCop
+          : Number(amountCop);
+
+    if (parsedAmount != null && (!Number.isFinite(parsedAmount) || parsedAmount <= 0)) {
+      res.status(400).json({ error: "amountCop inválido" });
+      return;
+    }
+
+    const session = await createWalletWompiWidgetSession(req.auth!.id, parsedAmount, redirectUrl);
+    res.status(201).json(session);
+  } catch (err) {
+    const statusCode =
+      err && typeof err === "object" && "statusCode" in err && typeof (err as { statusCode: number }).statusCode === "number"
+        ? (err as { statusCode: number }).statusCode
+        : 500;
+    const message = err instanceof Error ? err.message : "No se pudo iniciar el pago";
+    if (statusCode < 500) {
+      res.status(statusCode).json({ error: message });
+      return;
+    }
+    next(err);
+  }
+});

@@ -1,0 +1,156 @@
+import { WalletInvoiceStatus, type WalletInvoice, type WalletInvoiceLine } from "@prisma/client";
+import { prisma } from "./prisma.js";
+import { formatServicePeriodLabel } from "./walletCalendar.js";
+import { refreshWalletInvoiceStatuses } from "./walletAllocate.js";
+import { listWalletPayments } from "./walletPayments.js";
+import { isWompiConfigured, isWompiSandbox } from "./wompiConfig.js";
+
+export type WalletAccountLineDto = {
+  kind: string;
+  label: string;
+  amountCop: number;
+};
+
+export type WalletAccountInvoiceDto = {
+  id: string;
+  status: WalletInvoiceStatus;
+  totalDueCop: number;
+  totalAllocatedCop: number;
+  pendingCop: number;
+  paymentDueAt: string;
+  servicePeriodLabel: string;
+  lines: WalletAccountLineDto[];
+};
+
+export type WalletPaymentAllocationDto = {
+  invoiceId: string;
+  amountCop: number;
+  servicePeriodLabel: string;
+};
+
+export type WalletAccountPaymentDto = {
+  id: string;
+  amountCop: number;
+  paidAt: string;
+  source: string;
+  paymentMethod: string | null;
+  allocations: WalletPaymentAllocationDto[];
+};
+
+export type WalletAccountDto = {
+  engineVersion: 2;
+  wompiEnabled: boolean;
+  wompiSandbox: boolean;
+  contract: {
+    id: string;
+    vehiclePlate: string;
+    vehicleCategory: string;
+    weeklyCanonCop: number;
+    exemptWeeksTotal: number;
+    exemptWeeksUsed: number;
+    status: string;
+  };
+  totalPendingCop: number;
+  overdueInvoicesCount: number;
+  invoices: WalletAccountInvoiceDto[];
+  recentPayments: WalletAccountPaymentDto[];
+};
+
+const OPEN_STATUSES: WalletInvoiceStatus[] = [
+  WalletInvoiceStatus.OPEN,
+  WalletInvoiceStatus.PARTIAL,
+  WalletInvoiceStatus.OVERDUE,
+];
+
+function mapLine(line: WalletInvoiceLine): WalletAccountLineDto {
+  return {
+    kind: line.kind,
+    label: line.label,
+    amountCop: line.amountCop,
+  };
+}
+
+function mapInvoice(
+  invoice: WalletInvoice & {
+    lines: WalletInvoiceLine[];
+    billingPeriod: { serviceStart: Date; serviceEnd: Date; paymentDueAt: Date };
+  },
+): WalletAccountInvoiceDto {
+  const pendingCop = Math.max(0, invoice.totalDueCop - invoice.totalAllocatedCop);
+  return {
+    id: invoice.id,
+    status: invoice.status,
+    totalDueCop: invoice.totalDueCop,
+    totalAllocatedCop: invoice.totalAllocatedCop,
+    pendingCop,
+    paymentDueAt: invoice.billingPeriod.paymentDueAt.toISOString(),
+    servicePeriodLabel: formatServicePeriodLabel(
+      invoice.billingPeriod.serviceStart,
+      invoice.billingPeriod.serviceEnd,
+    ),
+    lines: invoice.lines.sort((a, b) => a.sortOrder - b.sortOrder).map(mapLine),
+  };
+}
+
+export async function buildWalletAccount(userId: string): Promise<WalletAccountDto | null> {
+  await refreshWalletInvoiceStatuses(userId);
+
+  const contract = await prisma.fleetContract.findUnique({
+    where: { userId },
+    include: {
+      vehicleRate: true,
+      invoices: {
+        where: { status: { in: OPEN_STATUSES } },
+        include: {
+          lines: true,
+          billingPeriod: true,
+        },
+        orderBy: { billingPeriod: { serviceStart: "asc" } },
+      },
+    },
+  });
+
+  if (!contract) return null;
+
+  const invoices = contract.invoices.map(mapInvoice);
+  const totalPendingCop = invoices.reduce((sum, inv) => sum + inv.pendingCop, 0);
+  const overdueInvoicesCount = invoices.filter((inv) => inv.status === WalletInvoiceStatus.OVERDUE).length;
+
+  const paymentRows = await listWalletPayments({ userId, take: 20 });
+  const recentPayments: WalletAccountPaymentDto[] = paymentRows.map((p) => ({
+    id: p.id,
+    amountCop: p.amountCop,
+    paidAt: p.paidAt.toISOString(),
+    source: p.source,
+    paymentMethod: p.paymentMethod,
+    allocations: p.allocations.map((a) => ({
+      invoiceId: a.invoiceId,
+      amountCop: a.amountCop,
+      servicePeriodLabel: formatServicePeriodLabel(
+        a.invoice.billingPeriod.serviceStart,
+        a.invoice.billingPeriod.serviceEnd,
+      ),
+    })),
+  }));
+
+  const wompiOn = isWompiConfigured();
+
+  return {
+    engineVersion: 2,
+    wompiEnabled: wompiOn,
+    wompiSandbox: wompiOn ? isWompiSandbox() : false,
+    contract: {
+      id: contract.id,
+      vehiclePlate: contract.vehiclePlate,
+      vehicleCategory: contract.vehicleCategory,
+      weeklyCanonCop: contract.vehicleRate.weeklyCanonCop,
+      exemptWeeksTotal: contract.exemptWeeksTotal,
+      exemptWeeksUsed: contract.exemptWeeksUsed,
+      status: contract.status,
+    },
+    totalPendingCop,
+    overdueInvoicesCount,
+    invoices,
+    recentPayments,
+  };
+}

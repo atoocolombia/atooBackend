@@ -1,4 +1,4 @@
-import { WompiPaymentKind } from "@prisma/client";
+import { WompiPaymentIntentStatus, WompiPaymentKind } from "@prisma/client";
 import { generateMixedId } from "./generateMixedId.js";
 import { buildClientPaymentSummary } from "./clientPaymentSummary.js";
 import { getWompiConfig, isWompiConfigured } from "./wompiConfig.js";
@@ -14,7 +14,7 @@ export type WompiWidgetSessionDto = {
   reference: string;
   integritySignature: string;
   redirectUrl: string;
-  kind: "deposit" | "installment";
+  kind: "deposit" | "installment" | "wallet";
   customerEmail: string;
   customerFullName: string | null;
 };
@@ -67,39 +67,10 @@ export async function createWompiWidgetSession(
   const { amountCop } = await resolvePayableAmount(userId, kind);
   const redirectUrl = resolveWompiRedirectUrl(redirectUrlRequested);
 
-  const pending = await prisma.wompiPaymentIntent.findFirst({
-    where: { userId, kind, status: "PENDING" },
-    orderBy: { createdAt: "desc" },
+  await prisma.wompiPaymentIntent.updateMany({
+    where: { userId, kind, status: WompiPaymentIntentStatus.PENDING },
+    data: { status: WompiPaymentIntentStatus.VOIDED },
   });
-  if (pending && pending.amountCop === amountCop) {
-    const config = getWompiConfig();
-    const amountInCents = copToCents(pending.amountCop);
-    const integritySignature = buildWompiIntegritySignature({
-      reference: pending.reference,
-      amountInCents,
-      integritySecret: config.integritySecret,
-    });
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      include: { identityExtraction: true },
-    });
-    const customerFullName = user?.identityExtraction
-      ? [user.identityExtraction.firstName, user.identityExtraction.lastName].filter(Boolean).join(" ").trim()
-      : null;
-
-    return {
-      publicKey: config.publicKey,
-      currency: "COP",
-      amountInCents,
-      amountCop: pending.amountCop,
-      reference: pending.reference,
-      integritySignature,
-      redirectUrl,
-      kind: kindParam,
-      customerEmail: user?.email ?? "",
-      customerFullName: customerFullName || null,
-    };
-  }
 
   const user = await prisma.user.findUnique({
     where: { id: userId },

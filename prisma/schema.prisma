@@ -138,6 +138,10 @@ model User {
   geofenceExitReviews   GeofenceExitRequest[]     @relation("GeofenceExitReviewedBy")
   vehicleHistoryCreated VehicleHistoryEvent[]     @relation("VehicleHistoryCreatedBy")
   wompiPaymentIntents   WompiPaymentIntent[]
+  fleetContract         FleetContract?
+  walletInvoices        WalletInvoice[]
+  walletPayments        WalletPayment[]         @relation("WalletPayments")
+  registeredWalletPayments WalletPayment[]      @relation("WalletPaymentRegistrar")
 }
 
 enum VehicleHistoryEventType {
@@ -765,6 +769,13 @@ model PushSubscription {
 enum WompiPaymentKind {
   DEPOSIT
   INSTALLMENT
+  /// Abono parcial o total contra obligaciones del motor de cartera.
+  WALLET_ABONO
+}
+
+enum WalletPaymentSource {
+  WOMPI
+  MANUAL
 }
 
 enum WompiPaymentIntentStatus {
@@ -786,6 +797,8 @@ model WompiPaymentIntent {
   status               WompiPaymentIntentStatus @default(PENDING)
   wompiTransactionId   String?
   clientPaymentId      String?
+  walletPaymentId      String?                  @unique
+  walletPayment        WalletPayment?           @relation(fields: [walletPaymentId], references: [id], onDelete: SetNull)
   createdAt            DateTime                 @default(now())
   updatedAt            DateTime                 @updatedAt
 
@@ -815,6 +828,8 @@ model ClientPayment {
   /// Titular del pago si difiere del cliente (ej. familiar que consigna)
   payerName          String?
   notes              String?
+  walletPaymentId    String?  @unique
+  walletPayment      WalletPayment? @relation(fields: [walletPaymentId], references: [id], onDelete: SetNull)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -869,6 +884,166 @@ model ClientBillingPeriod {
 
   @@unique([userId, year, month])
   @@index([userId, year, month])
+}
+
+enum FleetVehicleCategory {
+  NAMMI
+  CAMIONETA
+  OTHER
+}
+
+enum FleetContractStatus {
+  ACTIVE
+  SUSPENDED
+  ENDED
+}
+
+enum WalletInvoiceStatus {
+  OPEN
+  PARTIAL
+  PAID
+  OVERDUE
+  VOID
+}
+
+enum WalletInvoiceLineKind {
+  WEEKLY_CANON
+  OVERSPEED_KM
+  ACCESSORY
+  MAINTENANCE
+  FINE
+  OTHER
+}
+
+/// Tarifa de canon semanal y sobrecuota por tipo de vehículo (vigencia configurable).
+model VehicleRate {
+  id              String               @id
+  code            String               @unique
+  label           String
+  vehicleCategory FleetVehicleCategory
+  weeklyCanonCop  Int
+  includedKm      Int                  @default(5500)
+  extraKmRateCop  Int
+  validFrom       DateTime
+  validTo         DateTime?
+  active          Boolean              @default(true)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  contracts       FleetContract[]
+
+  @@index([vehicleCategory, active])
+}
+
+/// Contrato operativo conductor–vehículo para el motor de cartera.
+model FleetContract {
+  id              String              @id
+  userId          String              @unique
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vehiclePlate    String
+  vehicleCategory FleetVehicleCategory
+  vehicleRateId   String
+  vehicleRate     VehicleRate         @relation(fields: [vehicleRateId], references: [id], onDelete: Restrict)
+  startedAt       DateTime
+  endedAt         DateTime?
+  status          FleetContractStatus @default(ACTIVE)
+  exemptWeeksTotal      Int           @default(4)
+  exemptWeeksUsed       Int           @default(0)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  invoices        WalletInvoice[]
+  payments        WalletPayment[]
+
+  @@index([vehiclePlate])
+  @@index([status])
+}
+
+/// Semana de servicio (lun–dom) y vencimiento de pago asociados.
+model BillingPeriod {
+  id           String   @id
+  serviceStart DateTime
+  serviceEnd   DateTime
+  paymentDueAt DateTime
+  createdAt    DateTime @default(now())
+  invoices     WalletInvoice[]
+
+  @@unique([serviceStart])
+  @@index([paymentDueAt])
+}
+
+/// Obligación semanal por contrato (no se sobrescribe al pagar).
+model WalletInvoice {
+  id                String              @id
+  contractId        String
+  contract          FleetContract       @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  billingPeriodId   String
+  billingPeriod     BillingPeriod       @relation(fields: [billingPeriodId], references: [id], onDelete: Restrict)
+  userId            String
+  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status            WalletInvoiceStatus @default(OPEN)
+  totalDueCop       Int
+  /// Abonos aplicados (fase 3: payment_allocations). Por ahora 0.
+  totalAllocatedCop Int                 @default(0)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  lines             WalletInvoiceLine[]
+  allocations       WalletPaymentAllocation[]
+
+  @@unique([contractId, billingPeriodId])
+  @@index([userId, status])
+  @@index([billingPeriodId])
+}
+
+/// Pago recibido (Wompi o manual) contra el motor de cartera.
+model WalletPayment {
+  id                   String              @id
+  userId               String
+  user                 User                @relation("WalletPayments", fields: [userId], references: [id], onDelete: Cascade)
+  contractId           String
+  contract             FleetContract       @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  amountCop            Int
+  paidAt               DateTime
+  source               WalletPaymentSource
+  paymentMethod        String?
+  paymentReference     String?
+  registeredByUserId   String
+  registeredBy         User                @relation("WalletPaymentRegistrar", fields: [registeredByUserId], references: [id], onDelete: Restrict)
+  notes                String?
+  clientPayment        ClientPayment?
+  wompiIntent          WompiPaymentIntent?
+  allocations          WalletPaymentAllocation[]
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  @@index([userId, paidAt(sort: Desc)])
+  @@index([contractId])
+  @@index([registeredByUserId])
+}
+
+/// Aplicación FIFO de un pago a una obligación semanal.
+model WalletPaymentAllocation {
+  id         String        @id
+  paymentId  String
+  payment    WalletPayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  invoiceId  String
+  invoice    WalletInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  amountCop  Int
+  createdAt  DateTime      @default(now())
+
+  @@index([paymentId])
+  @@index([invoiceId])
+}
+
+model WalletInvoiceLine {
+  id        String                 @id
+  invoiceId String
+  invoice   WalletInvoice          @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  kind      WalletInvoiceLineKind
+  label     String
+  amountCop Int
+  sortOrder Int                    @default(0)
+  createdAt DateTime               @default(now())
+
+  @@index([invoiceId])
 }
 
 /// Oferta de servicio adicional (banner en pagos); el cliente acepta o rechaza.
