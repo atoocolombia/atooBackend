@@ -157,7 +157,7 @@ export async function buildWalletAccount(userId: string): Promise<WalletAccountD
       createdAt: { gte: since },
     },
     orderBy: { createdAt: "desc" },
-    take: 12,
+    take: 25,
     select: {
       reference: true,
       amountCop: true,
