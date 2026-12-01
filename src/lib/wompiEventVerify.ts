@@ -11,18 +11,31 @@ function readPath(obj: unknown, path: string): string {
   return String(cur);
 }
 
+function eventUnixTimestamp(body: {
+  timestamp?: number | string;
+  signature?: { timestamp?: number | string };
+}): number | undefined {
+  const raw = body.timestamp ?? body.signature?.timestamp;
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw === "string" && raw.trim() !== "") {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return n;
+  }
+  return undefined;
+}
+
 /** Valida evento Wompi según docs (properties + timestamp + events secret). */
 export function verifyWompiEventChecksum(
   body: {
     data?: unknown;
-    signature?: { properties?: string[]; checksum?: string };
-    timestamp?: number;
+    signature?: { properties?: string[]; checksum?: string; timestamp?: number | string };
+    timestamp?: number | string;
   },
   eventsSecret: string,
   headerChecksum: string | undefined,
 ): boolean {
   if (!eventsSecret.trim()) {
-    console.warn("[wompi] WOMPI_EVENTS_SECRET no configurado; se omite validación de checksum");
+    console.warn("[wompi] Secreto de eventos no configurado; se omite validación de checksum");
     return true;
   }
 
@@ -34,8 +47,9 @@ export function verifyWompiEventChecksum(
   for (const prop of props) {
     chain += readPath(body.data, prop);
   }
-  if (typeof body.timestamp === "number") {
-    chain += String(body.timestamp);
+  const timestamp = eventUnixTimestamp(body);
+  if (timestamp != null) {
+    chain += String(timestamp);
   }
   chain += eventsSecret;
 

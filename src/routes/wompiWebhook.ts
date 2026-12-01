@@ -15,8 +15,8 @@ type WompiEventBody = {
       amount_in_cents?: number;
     };
   };
-  signature?: { properties?: string[]; checksum?: string };
-  timestamp?: number;
+  signature?: { properties?: string[]; checksum?: string; timestamp?: number | string };
+  timestamp?: number | string;
 };
 
 wompiWebhookRouter.post("/", async (req, res) => {
@@ -35,7 +35,8 @@ wompiWebhookRouter.post("/", async (req, res) => {
     }
 
     if (!verifyWompiEventChecksum(body, eventsSecret, headerChecksum)) {
-      console.warn("[wompi] Checksum de evento inválido");
+      const ref = body.data?.transaction?.reference ?? "(sin referencia)";
+      console.warn("[wompi] Checksum de evento inválido; ref=", ref);
       return;
     }
 

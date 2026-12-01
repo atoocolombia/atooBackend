@@ -2,6 +2,7 @@ export type WompiRuntimeConfig = {
   publicKey: string;
   integritySecret: string;
   eventsSecret: string;
+  privateKey: string | undefined;
   sandbox: boolean;
 };
 
@@ -19,6 +20,7 @@ type ResolvedWompiKeys = {
   publicKey: string | undefined;
   integritySecret: string | undefined;
   eventsSecret: string;
+  privateKey: string | undefined;
 };
 
 function resolveWompiKeys(): ResolvedWompiKeys {
@@ -29,6 +31,7 @@ function resolveWompiKeys(): ResolvedWompiKeys {
       publicKey: process.env.WOMPI_TEST_PUBLIC_KEY?.trim(),
       integritySecret: process.env.WOMPI_TEST_INTEGRITY_SECRET?.trim(),
       eventsSecret: process.env.WOMPI_TEST_EVENTS_SECRET?.trim() ?? "",
+      privateKey: process.env.WOMPI_TEST_PRIVATE_KEY?.trim(),
     };
   }
 
@@ -36,7 +39,12 @@ function resolveWompiKeys(): ResolvedWompiKeys {
     publicKey: process.env.WOMPI_PUBLIC_KEY?.trim(),
     integritySecret: process.env.WOMPI_INTEGRITY_SECRET?.trim(),
     eventsSecret: process.env.WOMPI_EVENTS_SECRET?.trim() ?? "",
+    privateKey: process.env.WOMPI_PRIVATE_KEY?.trim(),
   };
+}
+
+export function isWompiPrivateApiConfigured(): boolean {
+  return Boolean(resolveWompiKeys().privateKey);
 }
 
 export function isWompiConfigured(): boolean {
@@ -51,7 +59,7 @@ export function isWompiSandbox(): boolean {
 }
 
 export function getWompiConfig(): WompiRuntimeConfig {
-  const { publicKey, integritySecret, eventsSecret } = resolveWompiKeys();
+  const { publicKey, integritySecret, eventsSecret, privateKey } = resolveWompiKeys();
 
   if (!publicKey || !integritySecret) {
     const which = isWompiTestAppEnv() ? "WOMPI_TEST_*" : "WOMPI_PUBLIC_KEY / WOMPI_INTEGRITY_SECRET";
@@ -74,6 +82,7 @@ export function getWompiConfig(): WompiRuntimeConfig {
     publicKey,
     integritySecret,
     eventsSecret,
+    privateKey,
     sandbox,
   };
 }

@@ -141,7 +141,8 @@ Tras pasar el vencimiento (viernes 23:55 Bogotá), obligaciones sin saldar → `
 | Pagos sigue vista antigua (cuota RTO) | Sin contrato: `SEED_WALLET_DEMO` o crear contrato manual |
 | `walletEngineV1: false` | `WALLET_ENGINE_V1=true` en Railway |
 | Wompi no aparece | `WOMPI_TEST_*` + `APP_ENV=staging` |
-| Pago no en historial | Webhook URL en Wompi pruebas, `WOMPI_TEST_EVENTS_SECRET` |
+| Pago no en historial | Webhook URL en Wompi **sandbox** → backend staging; `WOMPI_TEST_EVENTS_SECRET` = `test_events_...` del panel; logs `Checksum de evento inválido`; opcional `WOMPI_TEST_PRIVATE_KEY` + POST `/api/v1/wallet/wompi/reconcile` |
+| Solo “procesando” el último monto | Al abrir un nuevo checkout se anulan intents **PENDING** anteriores en pantalla; los pagos de $20k y $10k siguen válidos en Wompi si los completaste |
 | CORS | `CLIENT_ORIGIN` incluye staging.atoo.io |
 | Front llama prod | `VITE_API_URL` en Vercel Preview |
 
