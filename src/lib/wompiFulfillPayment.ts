@@ -51,29 +51,46 @@ export async function fulfillWompiTransaction(input: {
     return;
   }
 
-  if (intent.kind === WompiPaymentKind.WALLET_ABONO && isWalletEngineEnabled()) {
-    const registrarId = await resolveRegistrarUserId();
-    const result = await registerWalletPayment({
-      userId: intent.userId,
-      amountCop: intent.amountCop,
-      paidAt: new Date(),
-      source: WalletPaymentSource.WOMPI,
-      paymentMethod: "wompi",
-      paymentReference: input.wompiTransactionId,
-      registeredByUserId: registrarId,
-      notes: "wompi:wallet_abono",
-      mirrorClientPayment: true,
-    });
+  if (intent.kind === WompiPaymentKind.WALLET_ABONO) {
+    if (!isWalletEngineEnabled()) {
+      console.error("[wompi] WALLET_ABONO sin motor de cartera (WALLET_ENGINE_V1=false)");
+      await prisma.wompiPaymentIntent.update({
+        where: { id: intent.id },
+        data: { status: WompiPaymentIntentStatus.ERROR, wompiTransactionId: input.wompiTransactionId },
+      });
+      return;
+    }
 
-    await prisma.wompiPaymentIntent.update({
-      where: { id: intent.id },
-      data: {
-        status: WompiPaymentIntentStatus.APPROVED,
-        wompiTransactionId: input.wompiTransactionId,
-        walletPaymentId: result.paymentId,
-        clientPaymentId: result.clientPaymentId,
-      },
-    });
+    try {
+      const registrarId = await resolveRegistrarUserId();
+      const result = await registerWalletPayment({
+        userId: intent.userId,
+        amountCop: intent.amountCop,
+        paidAt: new Date(),
+        source: WalletPaymentSource.WOMPI,
+        paymentMethod: "wompi",
+        paymentReference: input.wompiTransactionId,
+        registeredByUserId: registrarId,
+        notes: "wompi:wallet_abono",
+        mirrorClientPayment: true,
+      });
+
+      await prisma.wompiPaymentIntent.update({
+        where: { id: intent.id },
+        data: {
+          status: WompiPaymentIntentStatus.APPROVED,
+          wompiTransactionId: input.wompiTransactionId,
+          walletPaymentId: result.paymentId,
+          clientPaymentId: result.clientPaymentId,
+        },
+      });
+    } catch (err) {
+      console.error("[wompi] Error registrando abono cartera:", err);
+      await prisma.wompiPaymentIntent.update({
+        where: { id: intent.id },
+        data: { status: WompiPaymentIntentStatus.ERROR, wompiTransactionId: input.wompiTransactionId },
+      });
+    }
     return;
   }
 

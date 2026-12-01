@@ -1,4 +1,9 @@
-import { WalletInvoiceStatus, type WalletInvoice, type WalletInvoiceLine } from "@prisma/client";
+import {
+  WalletInvoiceStatus,
+  WompiPaymentKind,
+  type WalletInvoice,
+  type WalletInvoiceLine,
+} from "@prisma/client";
 import { prisma } from "./prisma.js";
 import { formatServicePeriodLabel } from "./walletCalendar.js";
 import { refreshWalletInvoiceStatuses } from "./walletAllocate.js";
@@ -37,6 +42,14 @@ export type WalletAccountPaymentDto = {
   allocations: WalletPaymentAllocationDto[];
 };
 
+export type WalletWompiIntentDto = {
+  reference: string;
+  amountCop: number;
+  status: string;
+  createdAt: string;
+  walletApplied: boolean;
+};
+
 export type WalletAccountDto = {
   engineVersion: 2;
   wompiEnabled: boolean;
@@ -54,6 +67,7 @@ export type WalletAccountDto = {
   overdueInvoicesCount: number;
   invoices: WalletAccountInvoiceDto[];
   recentPayments: WalletAccountPaymentDto[];
+  recentWompiIntents: WalletWompiIntentDto[];
 };
 
 const OPEN_STATUSES: WalletInvoiceStatus[] = [
@@ -135,6 +149,31 @@ export async function buildWalletAccount(userId: string): Promise<WalletAccountD
 
   const wompiOn = isWompiConfigured();
 
+  const since = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
+  const intentRows = await prisma.wompiPaymentIntent.findMany({
+    where: {
+      userId,
+      kind: WompiPaymentKind.WALLET_ABONO,
+      createdAt: { gte: since },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 12,
+    select: {
+      reference: true,
+      amountCop: true,
+      status: true,
+      createdAt: true,
+      walletPaymentId: true,
+    },
+  });
+  const recentWompiIntents: WalletWompiIntentDto[] = intentRows.map((row) => ({
+    reference: row.reference,
+    amountCop: row.amountCop,
+    status: row.status,
+    createdAt: row.createdAt.toISOString(),
+    walletApplied: row.walletPaymentId != null,
+  }));
+
   return {
     engineVersion: 2,
     wompiEnabled: wompiOn,
@@ -152,5 +191,6 @@ export async function buildWalletAccount(userId: string): Promise<WalletAccountD
     overdueInvoicesCount,
     invoices,
     recentPayments,
+    recentWompiIntents,
   };
 }
