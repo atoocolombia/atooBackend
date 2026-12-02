@@ -39,7 +39,6 @@ export async function reconcileWalletWompiPaymentsForUser(userId: string): Promi
       status: {
         in: [
           WompiPaymentIntentStatus.PENDING,
-          WompiPaymentIntentStatus.VOIDED,
           WompiPaymentIntentStatus.ERROR,
           WompiPaymentIntentStatus.APPROVED,
         ],
@@ -55,14 +54,23 @@ export async function reconcileWalletWompiPaymentsForUser(userId: string): Promi
       const txs = await listWompiTransactionsByReference(intent.reference);
       const approved = txs.find((t) => t.status === "APPROVED");
       if (!approved) {
-        const anyPending = txs.some((t) => t.status === "PENDING");
         if (txs.length === 0) {
-          result.errors.push(`${intent.reference}: no existe en Wompi (¿pago incompleto?)`);
-        } else if (anyPending) {
+          // Sesión creada en atoo pero el usuario no llegó a pagar en Wompi (normal, no es error de UI).
+          continue;
+        }
+        const anyPending = txs.some((t) => t.status === "PENDING");
+        const terminal = txs.find((t) => t.status !== "PENDING");
+        if (anyPending && !terminal) {
           result.pendingExternal += 1;
-        } else {
-          const external = txs.map((t) => t.status).join(",");
-          result.errors.push(`${intent.reference}: en Wompi está ${external}`);
+          continue;
+        }
+        if (terminal) {
+          await fulfillWompiTransaction({
+            reference: intent.reference,
+            wompiTransactionId: terminal.id,
+            status: terminal.status,
+            amountInCents: terminal.amountInCents > 0 ? terminal.amountInCents : intent.amountCop * 100,
+          });
         }
         continue;
       }
@@ -76,7 +84,7 @@ export async function reconcileWalletWompiPaymentsForUser(userId: string): Promi
       result.fulfilled += 1;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      result.errors.push(`${intent.reference}: ${msg}`);
+      console.warn(`[wompi reconcile] ${intent.reference}: ${msg}`);
     }
   }
 
