@@ -51,10 +51,7 @@ export async function registerWalletPayment(
   }
 
   const pending = await sumWalletPendingCop(input.userId);
-  if (pending <= 0) {
-    throw Object.assign(new Error("No hay obligaciones pendientes por aplicar"), { statusCode: 400 });
-  }
-  if (amountCop > pending) {
+  if (pending > 0 && amountCop > pending) {
     throw Object.assign(
       new Error(`El monto supera el saldo pendiente (${pending.toLocaleString("es-CO")} COP)`),
       { statusCode: 400 },

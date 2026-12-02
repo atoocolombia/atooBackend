@@ -30,17 +30,22 @@ export async function createWalletWompiWidgetSession(
   }
 
   const pending = await sumWalletPendingCop(userId);
-  if (pending <= 0) {
-    throw Object.assign(new Error("No tienes saldo pendiente por pagar"), { statusCode: 400 });
-  }
+  const isAdvanceOnly = pending <= 0;
 
-  const amountCop =
-    amountCopRequested != null ? Math.round(amountCopRequested) : pending;
+  let amountCop: number;
+  if (isAdvanceOnly) {
+    if (amountCopRequested == null) {
+      throw Object.assign(new Error("Indica el monto del adelanto"), { statusCode: 400 });
+    }
+    amountCop = Math.round(amountCopRequested);
+  } else {
+    amountCop = amountCopRequested != null ? Math.round(amountCopRequested) : pending;
+  }
 
   if (amountCop <= 0) {
     throw Object.assign(new Error("Indica un monto mayor que cero"), { statusCode: 400 });
   }
-  if (amountCop > pending) {
+  if (!isAdvanceOnly && amountCop > pending) {
     throw Object.assign(
       new Error(`El monto no puede superar tu saldo pendiente (${pending.toLocaleString("es-CO")} COP)`),
       { statusCode: 400 },

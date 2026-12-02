@@ -1,4 +1,5 @@
 import {
+  WalletInvoiceLineKind,
   WalletInvoiceStatus,
   WompiPaymentKind,
   type WalletInvoice,
@@ -7,13 +8,17 @@ import {
 import { prisma } from "./prisma.js";
 import { formatServicePeriodLabel } from "./walletCalendar.js";
 import { refreshWalletInvoiceStatuses } from "./walletAllocate.js";
+import { loadWorkshopLinesForMonth } from "./clientWorkshopBilling.js";
 import { listWalletPayments } from "./walletPayments.js";
 import { isWompiConfigured, isWompiPrivateApiConfigured, isWompiSandbox } from "./wompiConfig.js";
+import { WalletInvoiceLineKind } from "@prisma/client";
 
 export type WalletAccountLineDto = {
   kind: string;
   label: string;
   amountCop: number;
+  installmentCurrent?: number;
+  installmentTotal?: number;
 };
 
 export type WalletAccountInvoiceDto = {
@@ -127,7 +132,29 @@ export async function buildWalletAccount(userId: string): Promise<WalletAccountD
 
   if (!contract) return null;
 
-  const invoices = contract.invoices.map(mapInvoice);
+  const invoices: WalletAccountInvoiceDto[] = [];
+  for (const row of contract.invoices) {
+    const mapped = mapInvoice(row);
+    const start = row.billingPeriod.serviceStart;
+    const workshopLines = await loadWorkshopLinesForMonth(userId, start.getFullYear(), start.getMonth() + 1);
+    for (const w of workshopLines) {
+      const match = w.installmentLabel?.match(/Cuota (\d+) de (\d+)/i);
+      mapped.lines.push({
+        kind: WalletInvoiceLineKind.MAINTENANCE,
+        label: w.title,
+        amountCop: w.amountCop,
+        installmentCurrent: match ? Number(match[1]) : undefined,
+        installmentTotal: match ? Number(match[2]) : undefined,
+      });
+    }
+    mapped.lines.sort((a, b) => {
+      const rank = (k: string) => (k === WalletInvoiceLineKind.WEEKLY_CANON ? 0 : 1);
+      const d = rank(a.kind) - rank(b.kind);
+      if (d !== 0) return d;
+      return a.label.localeCompare(b.label, "es");
+    });
+    invoices.push(mapped);
+  }
   const totalPendingCop = invoices.reduce((sum, inv) => sum + inv.pendingCop, 0);
   const overdueInvoicesCount = invoices.filter((inv) => inv.status === WalletInvoiceStatus.OVERDUE).length;
 
