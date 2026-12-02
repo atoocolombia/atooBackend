@@ -38,6 +38,7 @@ import { wompiWebhookRouter } from "./routes/wompiWebhook.js";
 import { walletRouter } from "./routes/wallet.js";
 import { adminWalletRouter } from "./routes/adminWallet.js";
 import { isWalletEngineEnabled } from "./lib/walletFeature.js";
+import { getWompiConfig, isWompiConfigured, isWompiPrivateApiConfigured } from "./lib/wompiConfig.js";
 import { DEPRECATED_GEMINI_MODELS, resolveGeminiModelChain } from "./lib/geminiModels.js";
 import { pingGemini } from "./lib/geminiChainedContent.js";
 import { requireAuth, requireAdmin, requireSelfUserParam, requireRole } from "./middleware/auth.js";
@@ -104,11 +105,22 @@ app.use("/webhooks/whatsapp", whatsappWebhookRouter);
 app.use("/webhooks/wompi", wompiWebhookRouter);
 
 app.get("/health", (_req, res) => {
+  let wompiEventsSecretConfigured = false;
+  if (isWompiConfigured()) {
+    try {
+      wompiEventsSecretConfigured = Boolean(getWompiConfig().eventsSecret.trim());
+    } catch {
+      wompiEventsSecretConfigured = false;
+    }
+  }
   res.status(200).json({
     ok: true,
     service: "landing-backend",
     env: appEnv || process.env.NODE_ENV || "unknown",
     walletEngineV1: isWalletEngineEnabled(),
+    wompiConfigured: isWompiConfigured(),
+    wompiEventsSecretConfigured,
+    wompiPrivateApiConfigured: isWompiPrivateApiConfigured(),
   });
 });
 
