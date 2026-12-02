@@ -35,11 +35,13 @@ WOMPI_TEST_INTEGRITY_SECRET=test_integrity_...
 WOMPI_TEST_EVENTS_SECRET=test_events_...
 ```
 
-Webhook en el panel Wompi **Pruebas**:
+Webhook en el panel Wompi **Pruebas** (mismo ambiente que `pub_test_`):
 
 ```
 https://TU-BACKEND-STAGING.up.railway.app/webhooks/wompi
 ```
+
+La conciliación por API (`WOMPI_TEST_PRIVATE_KEY`) consulta **`https://sandbox.wompi.co/v1`**, no `production.wompi.co`.
 
 ## Railway — servicio **production** (`APP_ENV=production`)
 

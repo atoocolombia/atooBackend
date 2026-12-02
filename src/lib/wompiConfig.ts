@@ -52,6 +52,11 @@ export function isWompiConfigured(): boolean {
   return Boolean(publicKey && integritySecret);
 }
 
+/** Base URL del API REST de transacciones (sandbox ≠ production). */
+export function getWompiApiBaseUrl(): string {
+  return isWompiSandbox() ? "https://sandbox.wompi.co/v1" : "https://production.wompi.co/v1";
+}
+
 export function isWompiSandbox(): boolean {
   if (!isWompiConfigured()) return false;
   const { publicKey } = resolveWompiKeys();

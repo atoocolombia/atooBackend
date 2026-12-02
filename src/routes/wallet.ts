@@ -3,7 +3,37 @@ import { buildWalletAccount } from "../lib/walletAccount.js";
 import { isWalletEngineEnabled } from "../lib/walletFeature.js";
 import { createWalletWompiWidgetSession } from "../lib/walletWompi.js";
 import { reconcileWalletWompiPaymentsForUser } from "../lib/walletWompiReconcile.js";
+import { isWompiPrivateApiConfigured } from "../lib/wompiConfig.js";
+import { prisma } from "../lib/prisma.js";
+import { WompiPaymentIntentStatus, WompiPaymentKind } from "@prisma/client";
 import { requireAuth, requireRole } from "../middleware/auth.js";
+
+async function reconcileWalletWompiIfNeeded(userId: string): Promise<void> {
+  if (!isWompiPrivateApiConfigured()) return;
+
+  const pendingCount = await prisma.wompiPaymentIntent.count({
+    where: {
+      userId,
+      kind: WompiPaymentKind.WALLET_ABONO,
+      walletPaymentId: null,
+      status: {
+        in: [
+          WompiPaymentIntentStatus.PENDING,
+          WompiPaymentIntentStatus.VOIDED,
+          WompiPaymentIntentStatus.ERROR,
+          WompiPaymentIntentStatus.APPROVED,
+        ],
+      },
+    },
+  });
+  if (pendingCount === 0) return;
+
+  try {
+    await reconcileWalletWompiPaymentsForUser(userId);
+  } catch (err) {
+    console.warn("[wompi] reconcile en GET account:", err);
+  }
+}
 
 export const walletRouter = Router();
 
@@ -16,7 +46,10 @@ walletRouter.get("/account", async (req, res, next) => {
       return;
     }
 
-    const account = await buildWalletAccount(req.auth!.id);
+    const userId = req.auth!.id;
+    await reconcileWalletWompiIfNeeded(userId);
+
+    const account = await buildWalletAccount(userId);
     if (!account) {
       res.status(404).json({
         error: "No tienes contrato de cartera activo. Si acabas de incorporarte, contacta a atoo.",

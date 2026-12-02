@@ -45,6 +45,8 @@ wompiWebhookRouter.post("/", async (req, res) => {
     const tx = body.data?.transaction;
     if (!tx?.reference || !tx.id || !tx.status) return;
 
+    console.info("[wompi] Webhook transaction.updated", tx.reference, tx.status);
+
     void fulfillWompiTransaction({
       reference: tx.reference,
       wompiTransactionId: tx.id,

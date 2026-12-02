@@ -41,6 +41,7 @@ export async function reconcileWalletWompiPaymentsForUser(userId: string): Promi
           WompiPaymentIntentStatus.PENDING,
           WompiPaymentIntentStatus.VOIDED,
           WompiPaymentIntentStatus.ERROR,
+          WompiPaymentIntentStatus.APPROVED,
         ],
       },
     },

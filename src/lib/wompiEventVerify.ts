@@ -45,7 +45,8 @@ export function verifyWompiEventChecksum(
   const props = body.signature?.properties ?? [];
   let chain = "";
   for (const prop of props) {
-    chain += readPath(body.data, prop);
+    const path = prop.startsWith("data.") ? prop.slice("data.".length) : prop;
+    chain += readPath(body.data, path);
   }
   const timestamp = eventUnixTimestamp(body);
   if (timestamp != null) {

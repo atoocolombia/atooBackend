@@ -97,7 +97,30 @@ Respuesta esperada: `created: 1` (o más) para conductores con contrato activo.
 6. Tras volver del checkout, recarga Pagos; el saldo debe bajar y ver **abonos** con detalle FIFO.
 7. **Pago total**: deja el campo vacío o igual al pendiente y paga de nuevo.
 
-Importante: el historial solo se actualiza cuando el **webhook** confirma (no solo al volver del navegador).
+Importante: el historial solo se actualiza cuando el **webhook** confirma o el backend **concilia** con la API de Wompi (llave privada + `sandbox.wompi.co` en pruebas). Volver del navegador no basta.
+
+### Cómo debe llegar un pago exitoso (sandbox)
+
+```mermaid
+sequenceDiagram
+  participant U as Conductor
+  participant F as staging.atoo.io
+  participant B as Backend Railway
+  participant W as Wompi sandbox
+
+  U->>F: Paga con widget
+  F->>W: Checkout (referencia única)
+  W-->>U: APPROVED + redirect
+  W->>B: POST /webhooks/wompi (transaction.updated)
+  B->>B: Valida checksum (WOMPI_TEST_EVENTS_SECRET)
+  B->>B: registerWalletPayment FIFO
+  Note over B: Plan B si no hay webhook
+  F->>B: GET account o POST /wallet/wompi/reconcile
+  B->>W: GET sandbox.wompi.co/v1/transactions?reference=...
+  B->>B: fulfill si APPROVED
+```
+
+Configuración mínima staging: webhook URL, `WOMPI_TEST_EVENTS_SECRET`, `WOMPI_TEST_PRIVATE_KEY`, `APP_ENV=staging`.
 
 ## 5. Registro manual (Cartera / analista)
 
