@@ -9,10 +9,9 @@ import { prisma } from "./prisma.js";
 import { formatServicePeriodLabel } from "./walletCalendar.js";
 import { refreshWalletInvoiceStatuses } from "./walletAllocate.js";
 import { loadWorkshopLinesForMonth } from "./clientWorkshopBilling.js";
+import { expireAbandonedWalletWompiIntents } from "./walletWompiAbandon.js";
 import { listWalletPayments } from "./walletPayments.js";
 import { isWompiConfigured, isWompiPrivateApiConfigured, isWompiSandbox } from "./wompiConfig.js";
-import { WalletInvoiceLineKind } from "@prisma/client";
-
 export type WalletAccountLineDto = {
   kind: string;
   label: string;
@@ -114,6 +113,11 @@ function mapInvoice(
 
 export async function buildWalletAccount(userId: string): Promise<WalletAccountDto | null> {
   await refreshWalletInvoiceStatuses(userId);
+  try {
+    await expireAbandonedWalletWompiIntents(userId);
+  } catch (err) {
+    console.warn("[wallet] expire wompi intents:", err);
+  }
 
   const contract = await prisma.fleetContract.findUnique({
     where: { userId },

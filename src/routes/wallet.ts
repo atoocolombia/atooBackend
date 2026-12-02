@@ -2,6 +2,7 @@ import { Router } from "express";
 import { buildWalletAccount } from "../lib/walletAccount.js";
 import { isWalletEngineEnabled } from "../lib/walletFeature.js";
 import { createWalletWompiWidgetSession } from "../lib/walletWompi.js";
+import { cancelWalletWompiIntentIfPending } from "../lib/walletWompiAbandon.js";
 import { reconcileWalletWompiPaymentsForUser } from "../lib/walletWompiReconcile.js";
 import { isWompiPrivateApiConfigured } from "../lib/wompiConfig.js";
 import { prisma } from "../lib/prisma.js";
@@ -100,6 +101,24 @@ walletRouter.post("/wompi/session", async (req, res, next) => {
   }
 });
 
+walletRouter.post("/wompi/cancel", async (req, res, next) => {
+  try {
+    if (!isWalletEngineEnabled()) {
+      res.status(404).json({ error: "Motor de cartera no está activo en este entorno" });
+      return;
+    }
+    const { reference } = req.body as { reference?: string };
+    if (!reference?.trim()) {
+      res.status(400).json({ error: "reference requerido" });
+      return;
+    }
+    const cancelled = await cancelWalletWompiIntentIfPending(req.auth!.id, reference.trim());
+    res.json({ cancelled });
+  } catch (err) {
+    next(err);
+  }
+});
+
 /** Reintenta conciliar abonos Wompi si el webhook no llegó (requiere llave privada en el servidor). */
 walletRouter.post("/wompi/reconcile", async (req, res, next) => {
   try {
@@ -108,8 +127,9 @@ walletRouter.post("/wompi/reconcile", async (req, res, next) => {
       return;
     }
 
-    const summary = await reconcileWalletWompiPaymentsForUser(req.auth!.id);
-    const account = await buildWalletAccount(req.auth!.id);
+    const userId = req.auth!.id;
+    const summary = await reconcileWalletWompiPaymentsForUser(userId);
+    const account = await buildWalletAccount(userId);
     res.json({ reconcile: summary, account });
   } catch (err) {
     next(err);
