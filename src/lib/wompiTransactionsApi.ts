@@ -14,9 +14,9 @@ type WompiTransactionRow = {
   amount_in_cents?: number;
 };
 
-type WompiListResponse = {
-  data?: WompiTransactionRow[] | { data?: WompiTransactionRow[] };
-};
+function wompiDateParam(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
 
 function extractTransactionRows(body: unknown): WompiTransactionRow[] {
   if (Array.isArray(body)) return body as WompiTransactionRow[];
@@ -50,9 +50,15 @@ export async function listWompiTransactionsByReference(reference: string): Promi
     throw Object.assign(new Error("Wompi: llave privada no configurada en el servidor"), { statusCode: 503 });
   }
 
+  const until = new Date();
+  const from = new Date(until.getTime() - 90 * 24 * 60 * 60 * 1000);
+
   const url = new URL(`${getWompiApiBaseUrl()}/transactions`);
   url.searchParams.set("reference", reference);
-  url.searchParams.set("page_size", "5");
+  url.searchParams.set("from_date", wompiDateParam(from));
+  url.searchParams.set("until_date", wompiDateParam(until));
+  url.searchParams.set("page", "1");
+  url.searchParams.set("page_size", "25");
 
   const res = await fetch(url.toString(), {
     headers: {
@@ -76,7 +82,7 @@ export async function listWompiTransactionsByReference(reference: string): Promi
     console.warn("[wompi] Sin transacciones en API para referencia:", reference);
   }
   return rows
-    .filter((row) => Boolean(row.id && row.reference && row.status))
+    .filter((row) => Boolean(row.id && row.reference && row.status) && row.reference === reference)
     .map((row) => ({
       id: row.id as string,
       reference: row.reference as string,
