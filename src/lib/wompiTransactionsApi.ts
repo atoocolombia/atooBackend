@@ -18,10 +18,24 @@ type WompiListResponse = {
   data?: WompiTransactionRow[] | { data?: WompiTransactionRow[] };
 };
 
-function extractTransactionRows(body: WompiListResponse): WompiTransactionRow[] {
-  const raw = body.data;
-  if (Array.isArray(raw)) return raw;
-  if (raw && typeof raw === "object" && Array.isArray(raw.data)) return raw.data;
+function extractTransactionRows(body: unknown): WompiTransactionRow[] {
+  if (Array.isArray(body)) return body as WompiTransactionRow[];
+
+  if (!body || typeof body !== "object") return [];
+
+  const record = body as Record<string, unknown>;
+  const raw = record.data;
+
+  if (Array.isArray(raw)) return raw as WompiTransactionRow[];
+
+  if (raw && typeof raw === "object") {
+    const nested = raw as Record<string, unknown>;
+    if (Array.isArray(nested.data)) return nested.data as WompiTransactionRow[];
+    if (Array.isArray(nested.transactions)) return nested.transactions as WompiTransactionRow[];
+  }
+
+  if (Array.isArray(record.transactions)) return record.transactions as WompiTransactionRow[];
+
   return [];
 }
 
@@ -56,8 +70,11 @@ export async function listWompiTransactionsByReference(reference: string): Promi
     );
   }
 
-  const body = (await res.json()) as WompiListResponse;
+  const body: unknown = await res.json();
   const rows = extractTransactionRows(body);
+  if (rows.length === 0) {
+    console.warn("[wompi] Sin transacciones en API para referencia:", reference);
+  }
   return rows
     .filter((row) => Boolean(row.id && row.reference && row.status))
     .map((row) => ({

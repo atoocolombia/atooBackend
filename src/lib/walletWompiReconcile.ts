@@ -56,7 +56,14 @@ export async function reconcileWalletWompiPaymentsForUser(userId: string): Promi
       const approved = txs.find((t) => t.status === "APPROVED");
       if (!approved) {
         const anyPending = txs.some((t) => t.status === "PENDING");
-        if (anyPending || txs.length === 0) result.pendingExternal += 1;
+        if (txs.length === 0) {
+          result.errors.push(`${intent.reference}: no existe en Wompi (¿pago incompleto?)`);
+        } else if (anyPending) {
+          result.pendingExternal += 1;
+        } else {
+          const external = txs.map((t) => t.status).join(",");
+          result.errors.push(`${intent.reference}: en Wompi está ${external}`);
+        }
         continue;
       }
 

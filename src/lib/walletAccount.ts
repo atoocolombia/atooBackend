@@ -8,7 +8,7 @@ import { prisma } from "./prisma.js";
 import { formatServicePeriodLabel } from "./walletCalendar.js";
 import { refreshWalletInvoiceStatuses } from "./walletAllocate.js";
 import { listWalletPayments } from "./walletPayments.js";
-import { isWompiConfigured, isWompiSandbox } from "./wompiConfig.js";
+import { isWompiConfigured, isWompiPrivateApiConfigured, isWompiSandbox } from "./wompiConfig.js";
 
 export type WalletAccountLineDto = {
   kind: string;
@@ -54,6 +54,7 @@ export type WalletAccountDto = {
   engineVersion: 2;
   wompiEnabled: boolean;
   wompiSandbox: boolean;
+  wompiReconcileAvailable: boolean;
   contract: {
     id: string;
     vehiclePlate: string;
@@ -178,6 +179,7 @@ export async function buildWalletAccount(userId: string): Promise<WalletAccountD
     engineVersion: 2,
     wompiEnabled: wompiOn,
     wompiSandbox: wompiOn ? isWompiSandbox() : false,
+    wompiReconcileAvailable: isWompiPrivateApiConfigured(),
     contract: {
       id: contract.id,
       vehiclePlate: contract.vehiclePlate,
