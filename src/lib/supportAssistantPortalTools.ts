@@ -264,11 +264,21 @@ export async function runPortalReadTool(
     case "suggest_navigation": {
       const destinationId = String(_args.destinationId ?? "").trim();
       const label = typeof _args.label === "string" ? _args.label : undefined;
+      const amountRaw = _args.paymentAmountCop;
+      let paymentAmountCop: number | null = null;
+      if (typeof amountRaw === "number" && Number.isFinite(amountRaw) && amountRaw > 0) {
+        paymentAmountCop = amountRaw;
+      } else if (typeof amountRaw === "string" && amountRaw.trim()) {
+        const n = Number(amountRaw);
+        if (Number.isFinite(n) && n > 0) paymentAmountCop = n;
+      }
       const dest = resolveSupportNavDestination(destinationId);
       if (!dest) {
         return { result: { ok: false, error: "destinationId no permitido" } };
       }
-      const action = toNavigateAction(destinationId, label);
+      const action = toNavigateAction(destinationId, label, {
+        paymentAmountCop: paymentAmountCop ?? undefined,
+      });
       return {
         result: { ok: true, destinationId: dest.id, label: action?.label, href: action?.href },
         navigationActions: action ? [action] : [],

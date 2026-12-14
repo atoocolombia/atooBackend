@@ -2,7 +2,7 @@
 import "./loadEnv.js";
 import { createServer } from "node:http";
 import { app } from "./app.js";
-import { attachGeminiLiveWebSocketProxy } from "./lib/geminiLiveProxyStub.js";
+import { attachGeminiLiveWebSocketProxy } from "./lib/geminiLiveWebSocketProxy.js";
 import { ensureUploadRoot } from "./lib/uploadStorage.js";
 import { startWalletCron } from "./lib/walletScheduler.js";
 

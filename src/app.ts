@@ -190,6 +190,10 @@ app.get("/health/ai/live", (_req, res) => {
   res.status(200).json(getGeminiLivePublicConfig());
 });
 
+app.get("/api/v1/health/ai/live", (_req, res) => {
+  res.status(200).json(getGeminiLivePublicConfig());
+});
+
 /** Plan interno de arranque fase voz (operaciones / desarrollo). */
 app.get("/health/ai/voice-plan", requireAuth, requireRole(UserType.ADMIN, UserType.ANALYST), (_req, res) => {
   res.status(200).json(SUPPORT_VOICE_PHASE_PLAN);

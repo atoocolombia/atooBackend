@@ -26,9 +26,31 @@ export function isGeminiLiveFeatureEnabled(): boolean {
   return process.env.GEMINI_LIVE_ENABLED?.trim().toLowerCase() === "true";
 }
 
+/** Ruta del proxy voz (mismo host que la API; upgrade WebSocket). */
+export const SUPPORT_VOICE_LIVE_WS_PATH = "/api/v1/support/voice/live";
+
 /** POC WebSocket proxy (cliente ↔ backend ↔ Google). Desactivado por defecto. */
 export function isGeminiLiveProxyEnabled(): boolean {
   return process.env.GEMINI_LIVE_PROXY_ENABLED?.trim().toLowerCase() === "true";
+}
+
+export function resolveGeminiLiveMaxSessionMs(): number {
+  const raw = process.env.GEMINI_LIVE_MAX_SESSION_MS?.trim();
+  const fallback = 8 * 60 * 1000;
+  if (!raw) return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(n, 30 * 60 * 1000);
+}
+
+/** Inactividad sin audio del cliente (Google corta ~120s sin actividad). */
+export function resolveGeminiLiveIdleMs(): number {
+  const raw = process.env.GEMINI_LIVE_IDLE_MS?.trim();
+  const fallback = 90 * 1000;
+  if (!raw) return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(n, 115 * 1000);
 }
 
 export function resolveGeminiLiveVoiceName(): string | null {
@@ -51,6 +73,9 @@ export function getGeminiLivePublicConfig() {
     proxyEnabled: proxyOn,
     ready: hasKey && featureOn,
     proxyReady: hasKey && featureOn && proxyOn,
+    voiceWebSocketPath: SUPPORT_VOICE_LIVE_WS_PATH,
+    maxSessionMs: resolveGeminiLiveMaxSessionMs(),
+    idleMs: resolveGeminiLiveIdleMs(),
     modelChain: resolveGeminiLiveModelChain("[health/ai/live]"),
     primaryModel: resolveGeminiLiveModelChain("[health/ai/live]")[0] ?? null,
     languageCode: resolveGeminiLiveLanguageCode(),
@@ -73,8 +98,8 @@ export function getGeminiLivePublicConfig() {
       : !featureOn
         ? "Pon GEMINI_LIVE_ENABLED=true cuando arranques la fase voz."
         : !proxyOn
-          ? "POC: activa GEMINI_LIVE_PROXY_ENABLED y el proxy en server (ver supportVoicePhasePlan)."
-          : "Config lista; falta implementar o activar el proxy WebSocket en el backend.",
+          ? "Activa GEMINI_LIVE_PROXY_ENABLED=true para el proxy WebSocket de voz."
+          : "Proxy de voz listo; conecta por WebSocket autenticado al path voiceWebSocketPath.",
     voicePhasePocSteps: SUPPORT_VOICE_PHASE_PLAN.pocSteps,
   };
 }
