@@ -35,7 +35,7 @@ import {
   type SupportVehicle,
 } from "../lib/supportKnowledgePaths.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
-import { SUPPORT_NAV_DESTINATIONS, buildSupportNavHref } from "../lib/supportAssistantNavigation.js";
+import { listSupportNavDestinationsForApi } from "../lib/supportAssistantNavigation.js";
 
 export const supportChatRouter = Router();
 
@@ -58,11 +58,7 @@ supportChatRouter.get("/topics", (_req, res) => {
 
 supportChatRouter.get("/nav-destinations", (_req, res) => {
   res.json({
-    destinations: SUPPORT_NAV_DESTINATIONS.map((d) => ({
-      id: d.id,
-      label: d.label,
-      href: buildSupportNavHref(d),
-    })),
+    destinations: listSupportNavDestinationsForApi(),
   });
 });
 

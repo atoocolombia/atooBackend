@@ -1,3 +1,9 @@
+import {
+  getClientPortalDefaultDashboardView,
+  isClientPortalProgressTabVisible,
+  normalizeClientDashboardView,
+} from "./clientPortalDashboardConfig.js";
+
 export type SupportNavDestinationId =
   | "portal_application"
   | "portal_practical_test"
@@ -37,15 +43,28 @@ const BY_ID = new Map(SUPPORT_NAV_DESTINATIONS.map((d) => [d.id, d]));
 export function resolveSupportNavDestination(
   rawId: string,
 ): SupportNavDestination | null {
-  const id = rawId.trim() as SupportNavDestinationId;
+  const id = normalizeSupportNavDestinationId(rawId) as SupportNavDestinationId;
   return BY_ID.get(id) ?? null;
 }
 
 export function buildSupportNavHref(dest: SupportNavDestination): string {
-  if (dest.path === "/dashboard" && dest.dashboardView && dest.dashboardView !== "progress") {
-    return `${dest.path}?view=${encodeURIComponent(dest.dashboardView)}`;
+  if (dest.path !== "/dashboard" || !dest.dashboardView) return dest.path;
+  const view = normalizeClientDashboardView(dest.dashboardView) || dest.dashboardView;
+  const defaultView = getClientPortalDefaultDashboardView();
+  if (view === defaultView) return dest.path;
+  return `${dest.path}?view=${encodeURIComponent(view)}`;
+}
+
+function visibleSupportNavDestinations(): SupportNavDestination[] {
+  if (isClientPortalProgressTabVisible()) return SUPPORT_NAV_DESTINATIONS;
+  return SUPPORT_NAV_DESTINATIONS.filter((d) => d.id !== "dashboard_progress");
+}
+
+export function normalizeSupportNavDestinationId(rawId: string): string {
+  if (rawId.trim() === "dashboard_progress" && !isClientPortalProgressTabVisible()) {
+    return "dashboard_payments";
   }
-  return dest.path;
+  return rawId.trim();
 }
 
 export type SupportChatNavigateAction = {
@@ -70,9 +89,21 @@ export function toNavigateAction(
 }
 
 export function listSupportNavForPrompt(): string {
-  return SUPPORT_NAV_DESTINATIONS.map(
+  return visibleSupportNavDestinations().map(
     (d) => `- ${d.id}: ${d.label} (${buildSupportNavHref(d)})`,
   ).join("\n");
+}
+
+export function listSupportNavDestinationsForApi(): Array<{
+  id: string;
+  label: string;
+  href: string;
+}> {
+  return visibleSupportNavDestinations().map((d) => ({
+    id: d.id,
+    label: d.label,
+    href: buildSupportNavHref(d),
+  }));
 }
 
 /** Heurística para el fallback sin function calling. */
@@ -92,7 +123,13 @@ export function inferNavigationActionsFromText(
   if (/veh[ií]culo|mi carro|placa|vin/i.test(q)) push("dashboard_vehicle", "Ver mi vehículo");
   if (/revisi[oó]n|taller|inspecci/i.test(q)) push("dashboard_inspections", "Ver revisiones");
   if (/documento|contrato pdf|papeles/i.test(q)) push("dashboard_documents", "Ver documentos");
-  if (/progreso|avance del plan/i.test(q)) push("dashboard_progress", "Ver mi progreso");
+  if (/progreso|avance del plan/i.test(q)) {
+    if (isClientPortalProgressTabVisible()) {
+      push("dashboard_progress", "Ver mi progreso");
+    } else {
+      push("dashboard_payments", "Ver pagos y cartera");
+    }
+  }
   if (/configuraci[oó]n|perfil|contrase/i.test(q)) push("dashboard_settings", "Configuración");
   if (/capacitaci[oó]n|curso|video/i.test(q)) push("dashboard_training", "Capacitaciones");
   if (/solicitud|postulaci/i.test(q)) push("portal_application", "Mi solicitud");
