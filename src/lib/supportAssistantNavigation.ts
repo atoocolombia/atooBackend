@@ -3,6 +3,11 @@ import {
   isClientPortalProgressTabVisible,
   normalizeClientDashboardView,
 } from "./clientPortalDashboardConfig.js";
+import {
+  buildPaymentsDashboardHref,
+  extractPaymentAmountCopFromText,
+  formatPaymentNavLabel,
+} from "./supportAssistantPaymentNav.js";
 
 export type SupportNavDestinationId =
   | "portal_application"
@@ -77,14 +82,22 @@ export type SupportChatNavigateAction = {
 export function toNavigateAction(
   destinationId: string,
   labelOverride?: string,
+  opts?: { paymentAmountCop?: number | null },
 ): SupportChatNavigateAction | null {
   const dest = resolveSupportNavDestination(destinationId);
   if (!dest) return null;
+  const amount =
+    dest.id === "dashboard_payments" && opts?.paymentAmountCop != null && opts.paymentAmountCop > 0
+      ? Math.round(opts.paymentAmountCop)
+      : null;
   return {
     type: "navigate",
     destinationId: dest.id,
-    label: labelOverride?.trim() || dest.label,
-    href: buildSupportNavHref(dest),
+    label: labelOverride?.trim() || (amount ? formatPaymentNavLabel(amount) : dest.label),
+    href:
+      dest.id === "dashboard_payments" && amount
+        ? buildPaymentsDashboardHref(amount)
+        : buildSupportNavHref(dest),
   };
 }
 
@@ -112,13 +125,20 @@ export function inferNavigationActionsFromText(
 ): SupportChatNavigateAction[] {
   const q = text.toLowerCase();
   const actions: SupportChatNavigateAction[] = [];
-  const push = (id: SupportNavDestinationId, label?: string) => {
-    const a = toNavigateAction(id, label);
+  const payAmount = extractPaymentAmountCopFromText(text);
+  const wantsPay = /pagar|abonar|adelant|wompi|pago\s+de|pago\s+parcial|abono/i.test(q);
+
+  const push = (
+    id: SupportNavDestinationId,
+    label?: string,
+    opts?: { paymentAmountCop?: number | null },
+  ) => {
+    const a = toNavigateAction(id, label, opts);
     if (a && !actions.some((x) => x.destinationId === a.destinationId)) actions.push(a);
   };
 
-  if (/pagos|cartera|cuotas|wompi|factura|saldo|dep[oó]sito/i.test(q)) {
-    push("dashboard_payments", "Ir a Pagos");
+  if (wantsPay || /pagos|cartera|cuotas|factura|saldo|dep[oó]sito/i.test(q)) {
+    push("dashboard_payments", formatPaymentNavLabel(payAmount), { paymentAmountCop: payAmount });
   }
   if (/veh[ií]culo|mi carro|placa|vin/i.test(q)) push("dashboard_vehicle", "Ver mi vehículo");
   if (/revisi[oó]n|taller|inspecci/i.test(q)) push("dashboard_inspections", "Ver revisiones");
