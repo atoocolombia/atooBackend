@@ -12,6 +12,7 @@ import {
   appendBotAnswer,
   getActiveSupportChatSession,
   createFreshSupportChatSession,
+  returnSupportChatToAssistant,
   getSupportChatSessionForUser,
   listUserSupportChatSessions,
   resumeSupportChatSession,
@@ -320,6 +321,24 @@ supportChatRouter.post("/ask-media", (req, res, next) => {
       }
     })().catch(next);
   });
+});
+
+supportChatRouter.post("/return-to-assistant", async (req, res, next) => {
+  try {
+    const { sessionId, newConversation } = req.body as {
+      sessionId?: string;
+      newConversation?: boolean;
+    };
+    const session = await returnSupportChatToAssistant({
+      userId: req.auth!.id,
+      sessionId,
+      newConversation: Boolean(newConversation),
+    });
+    res.json({ session });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "No se pudo volver al asistente";
+    res.status(400).json({ error: message });
+  }
 });
 
 supportChatRouter.post("/request-human", async (req, res, next) => {

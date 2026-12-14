@@ -47,6 +47,21 @@ const OPEN_STATUSES: SupportChatSessionStatus[] = [
   SupportChatSessionStatus.HUMAN_ACTIVE,
 ];
 
+/** Cola humana sin respuesta del equipo → vuelve a IA. */
+const HANDOFF_QUEUE_EXPIRY_MS = 48 * 60 * 60 * 1000;
+
+const RETURN_TO_AI_MANUAL_MSG =
+  "Volviste al **asistente automático**. ¿En qué más te ayudo?";
+
+const RETURN_TO_AI_AFTER_AGENT_MSG =
+  "El equipo ya respondió. Volviste al **asistente automático**; puedes seguir escribiendo aquí.";
+
+const RETURN_TO_AI_AFTER_EXPIRED_MSG =
+  "Pasó el tiempo de espera sin respuesta del equipo. Volviste al **asistente automático**; intenta de nuevo o escríbenos más tarde.";
+
+const RETURN_TO_AI_AFTER_CLOSED_MSG =
+  "Esta atención humana finalizó. Volviste al **asistente automático**.";
+
 export type SupportChatAttachmentDto = {
   url: string;
   mimeType: string;
@@ -105,6 +120,77 @@ function mapStatus(status: SupportChatSession["status"]): SupportChatSessionDto[
     default:
       return "ai";
   }
+}
+
+function lastMessageIndexByRole(
+  messages: SupportChatMessage[],
+  role: SupportChatMessage["role"],
+): number {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]!.role === role) return i;
+  }
+  return -1;
+}
+
+function hasAgentReply(messages: SupportChatMessage[]): boolean {
+  return messages.some((m) => m.role === "AGENT");
+}
+
+/**
+ * Cierra handoff automáticamente: sesión cerrada, cola expirada o equipo ya respondió.
+ */
+async function syncClientHandoffState(
+  session: SupportChatSession & { messages: SupportChatMessage[] },
+): Promise<SupportChatSession & { messages: SupportChatMessage[] }> {
+  if (session.status === SupportChatSessionStatus.AI) return session;
+
+  if (session.status === SupportChatSessionStatus.CLOSED) {
+    const reopened = await prisma.supportChatSession.update({
+      where: { id: session.id },
+      data: { status: SupportChatSessionStatus.AI, updatedAt: new Date() },
+      include: { messages: { orderBy: { createdAt: "asc" } } },
+    });
+    await appendMessage(session.id, "BOT", RETURN_TO_AI_AFTER_CLOSED_MSG);
+    return prisma.supportChatSession.findUniqueOrThrow({
+      where: { id: session.id },
+      include: { messages: { orderBy: { createdAt: "asc" } } },
+    });
+  }
+
+  if (session.status === SupportChatSessionStatus.HUMAN_REQUESTED) {
+    const handoffAt = session.handoffAt?.getTime() ?? session.updatedAt.getTime();
+    const expired = Date.now() - handoffAt >= HANDOFF_QUEUE_EXPIRY_MS && !hasAgentReply(session.messages);
+    if (expired) {
+      await prisma.supportChatSession.update({
+        where: { id: session.id },
+        data: { status: SupportChatSessionStatus.AI, updatedAt: new Date() },
+      });
+      await appendMessage(session.id, "BOT", RETURN_TO_AI_AFTER_EXPIRED_MSG);
+      return prisma.supportChatSession.findUniqueOrThrow({
+        where: { id: session.id },
+        include: { messages: { orderBy: { createdAt: "asc" } } },
+      });
+    }
+    return session;
+  }
+
+  if (session.status === SupportChatSessionStatus.HUMAN_ACTIVE) {
+    const lastAgentIdx = lastMessageIndexByRole(session.messages, "AGENT");
+    const lastUserIdx = lastMessageIndexByRole(session.messages, "USER");
+    if (lastAgentIdx >= 0 && lastAgentIdx > lastUserIdx) {
+      await prisma.supportChatSession.update({
+        where: { id: session.id },
+        data: { status: SupportChatSessionStatus.AI, updatedAt: new Date() },
+      });
+      await appendMessage(session.id, "BOT", RETURN_TO_AI_AFTER_AGENT_MSG);
+      return prisma.supportChatSession.findUniqueOrThrow({
+        where: { id: session.id },
+        include: { messages: { orderBy: { createdAt: "asc" } } },
+      });
+    }
+  }
+
+  return session;
 }
 
 function mapSession(
@@ -173,7 +259,9 @@ export async function getSupportChatSessionForUser(
     where: { id: sessionId, userId },
     include: { messages: { orderBy: { createdAt: "asc" } } },
   });
-  return session ? mapSession(session) : null;
+  if (!session) return null;
+  const synced = await syncClientHandoffState(session);
+  return mapSession(synced);
 }
 
 export async function resumeSupportChatSession(
@@ -196,7 +284,7 @@ export async function resumeSupportChatSession(
     data: { status: SupportChatSessionStatus.CLOSED },
   });
 
-  const reopened =
+  let reopened =
     target.status === SupportChatSessionStatus.CLOSED
       ? await prisma.supportChatSession.update({
           where: { id: sessionId },
@@ -208,6 +296,7 @@ export async function resumeSupportChatSession(
           include: { messages: { orderBy: { createdAt: "asc" } } },
         });
 
+  reopened = await syncClientHandoffState(reopened);
   return mapSession(reopened);
 }
 
@@ -229,7 +318,35 @@ export async function getActiveSupportChatSession(userId: string): Promise<Suppo
     orderBy: { updatedAt: "desc" },
     include: { messages: { orderBy: { createdAt: "asc" } } },
   });
-  return session ? mapSession(session) : null;
+  if (!session) return null;
+  const synced = await syncClientHandoffState(session);
+  return mapSession(synced);
+}
+
+export async function returnSupportChatToAssistant(input: {
+  userId: string;
+  sessionId?: string;
+  newConversation?: boolean;
+}): Promise<SupportChatSessionDto> {
+  if (input.newConversation) {
+    return createFreshSupportChatSession(input.userId);
+  }
+
+  const session = await getOrCreateSupportChatSession(input.userId, input.sessionId);
+  if (session.status === SupportChatSessionStatus.AI) {
+    return mapSession(session);
+  }
+
+  await prisma.supportChatSession.update({
+    where: { id: session.id },
+    data: { status: SupportChatSessionStatus.AI, updatedAt: new Date() },
+  });
+  await appendMessage(session.id, "BOT", RETURN_TO_AI_MANUAL_MSG);
+  const refreshed = await prisma.supportChatSession.findUniqueOrThrow({
+    where: { id: session.id },
+    include: { messages: { orderBy: { createdAt: "asc" } } },
+  });
+  return mapSession(refreshed);
 }
 
 export async function getOrCreateSupportChatSession(
