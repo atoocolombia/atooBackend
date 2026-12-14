@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { SupportChatMessage, SupportChatSession } from "@prisma/client";
 import { SupportChatSessionStatus } from "@prisma/client";
+import { classifySupportTopic } from "./supportAssistantTopicClassifier.js";
 import { prisma } from "./prisma.js";
 import { detectSupportHumanRequest } from "./detectSupportHumanRequest.js";
 import { sendSupportHandoffEmail } from "./supportHandoffEmail.js";
@@ -125,6 +126,103 @@ function mapSession(
   };
 }
 
+export type SupportChatSessionSummaryDto = {
+  id: string;
+  status: SupportChatSessionDto["status"];
+  topic: number | null;
+  topicLabel?: string;
+  updatedAt: string;
+  createdAt: string;
+  preview: string;
+  messageCount: number;
+};
+
+export async function listUserSupportChatSessions(
+  userId: string,
+  take = 40,
+): Promise<SupportChatSessionSummaryDto[]> {
+  const rows = await prisma.supportChatSession.findMany({
+    where: { userId },
+    orderBy: { updatedAt: "desc" },
+    take,
+    include: {
+      messages: { orderBy: { createdAt: "desc" }, take: 1 },
+      _count: { select: { messages: true } },
+    },
+  });
+  return rows.map((row) => {
+    const previewRaw = row.messages[0]?.text ?? "";
+    return {
+      id: row.id,
+      status: mapStatus(row.status),
+      topic: row.topic,
+      topicLabel: topicLabel(row.topic),
+      updatedAt: row.updatedAt.toISOString(),
+      createdAt: row.createdAt.toISOString(),
+      preview: supportMessagePreview(previewRaw) || "Sin mensajes",
+      messageCount: row._count.messages,
+    };
+  });
+}
+
+export async function getSupportChatSessionForUser(
+  userId: string,
+  sessionId: string,
+): Promise<SupportChatSessionDto | null> {
+  const session = await prisma.supportChatSession.findFirst({
+    where: { id: sessionId, userId },
+    include: { messages: { orderBy: { createdAt: "asc" } } },
+  });
+  return session ? mapSession(session) : null;
+}
+
+export async function resumeSupportChatSession(
+  userId: string,
+  sessionId: string,
+): Promise<SupportChatSessionDto> {
+  const target = await prisma.supportChatSession.findFirst({
+    where: { id: sessionId, userId },
+  });
+  if (!target) {
+    throw new Error("Conversación no encontrada");
+  }
+
+  await prisma.supportChatSession.updateMany({
+    where: {
+      userId,
+      status: { in: OPEN_STATUSES },
+      id: { not: sessionId },
+    },
+    data: { status: SupportChatSessionStatus.CLOSED },
+  });
+
+  const reopened =
+    target.status === SupportChatSessionStatus.CLOSED
+      ? await prisma.supportChatSession.update({
+          where: { id: sessionId },
+          data: { status: SupportChatSessionStatus.AI, updatedAt: new Date() },
+          include: { messages: { orderBy: { createdAt: "asc" } } },
+        })
+      : await prisma.supportChatSession.findUniqueOrThrow({
+          where: { id: sessionId },
+          include: { messages: { orderBy: { createdAt: "asc" } } },
+        });
+
+  return mapSession(reopened);
+}
+
+export async function createFreshSupportChatSession(userId: string): Promise<SupportChatSessionDto> {
+  await prisma.supportChatSession.updateMany({
+    where: { userId, status: { in: OPEN_STATUSES } },
+    data: { status: SupportChatSessionStatus.CLOSED },
+  });
+  const created = await prisma.supportChatSession.create({
+    data: { id: newId(), userId },
+    include: { messages: { orderBy: { createdAt: "asc" } } },
+  });
+  return mapSession(created);
+}
+
 export async function getActiveSupportChatSession(userId: string): Promise<SupportChatSessionDto | null> {
   const session = await prisma.supportChatSession.findFirst({
     where: { userId, status: { in: OPEN_STATUSES } },
@@ -140,10 +238,23 @@ export async function getOrCreateSupportChatSession(
 ): Promise<SupportChatSession & { messages: SupportChatMessage[] }> {
   if (sessionId) {
     const existing = await prisma.supportChatSession.findFirst({
-      where: { id: sessionId, userId, status: { in: OPEN_STATUSES } },
+      where: { id: sessionId, userId },
       include: { messages: { orderBy: { createdAt: "asc" } } },
     });
-    if (existing) return existing;
+    if (existing) {
+      if (existing.status === SupportChatSessionStatus.CLOSED) {
+        await prisma.supportChatSession.updateMany({
+          where: { userId, status: { in: OPEN_STATUSES }, id: { not: sessionId } },
+          data: { status: SupportChatSessionStatus.CLOSED },
+        });
+        return prisma.supportChatSession.update({
+          where: { id: sessionId },
+          data: { status: SupportChatSessionStatus.AI, updatedAt: new Date() },
+          include: { messages: { orderBy: { createdAt: "asc" } } },
+        });
+      }
+      if (OPEN_STATUSES.includes(existing.status)) return existing;
+    }
   }
 
   const active = await prisma.supportChatSession.findFirst({
@@ -272,6 +383,14 @@ export async function requestHumanHandoff(input: {
   return { notified: true };
 }
 
+const EMERGENCY_MENU_INTRO = [
+  "🆘 **Emergencia**",
+  "",
+  "**Primero:** protege tu vida y la de quienes estén contigo. Si hay peligro inmediato, llama al **123**.",
+  "",
+  "Puedes pedir la guía de seguridad, reportar a atoo o preguntar al manual de emergencia.",
+].join("\n");
+
 const HANDOFF_ACK =
   "Entendido. Un miembro del equipo de atoo revisará esta conversación y te responderá aquí mismo en breve. Puedes seguir escribiendo tu consulta.";
 
@@ -298,14 +417,16 @@ export async function handleSupportChatUserMessage(input: {
   }
 
   let session = await getOrCreateSupportChatSession(input.userId, input.sessionId);
-  if (input.topic && [1, 2, 3, 4, 5].includes(input.topic)) {
-    if (session.topic !== input.topic) {
-      session = await prisma.supportChatSession.update({
-        where: { id: session.id },
-        data: { topic: input.topic },
-        include: { messages: { orderBy: { createdAt: "asc" } } },
-      });
-    }
+  const resolvedTopic =
+    input.topic && [1, 2, 3, 4, 5].includes(input.topic)
+      ? input.topic
+      : classifySupportTopic(question, session.topic);
+  if (session.topic !== resolvedTopic) {
+    session = await prisma.supportChatSession.update({
+      where: { id: session.id },
+      data: { topic: resolvedTopic },
+      include: { messages: { orderBy: { createdAt: "asc" } } },
+    });
   }
 
   const userText =
@@ -318,6 +439,32 @@ export async function handleSupportChatUserMessage(input: {
         : "";
 
   await appendMessage(session.id, "USER", userText, input.attachment);
+
+  const withMessages = await prisma.supportChatSession.findUniqueOrThrow({
+    where: { id: session.id },
+    include: { messages: { orderBy: { createdAt: "asc" } } },
+  });
+
+  const userMessageCount = withMessages.messages.filter((m) => m.role === "USER").length;
+  if (
+    resolvedTopic === 5 &&
+    userMessageCount === 1 &&
+    !withMessages.emergencyReportedAt &&
+    !detectSupportHumanRequest(userText) &&
+    !input.requestHuman
+  ) {
+    await appendMessage(session.id, "BOT", EMERGENCY_MENU_INTRO);
+    const refreshed = await prisma.supportChatSession.findUniqueOrThrow({
+      where: { id: session.id },
+      include: { messages: { orderBy: { createdAt: "asc" } } },
+    });
+    return {
+      session: mapSession(refreshed),
+      answer: EMERGENCY_MENU_INTRO,
+      handoff: false,
+      skipAi: true,
+    };
+  }
 
   const current = await prisma.supportChatSession.findUniqueOrThrow({
     where: { id: session.id },

@@ -1,11 +1,16 @@
 import fs from "node:fs";
 import { Router } from "express";
 import { answerSupportAssistantQuestion } from "../lib/supportAssistantOrchestrator.js";
+import { classifySupportTopic } from "../lib/supportAssistantTopicClassifier.js";
 import type { SupportChatMessageDto } from "../lib/supportChatSessions.js";
 import { resolveSupportVehicleForUser } from "../lib/resolveSupportVehicleForUser.js";
 import {
   appendBotAnswer,
   getActiveSupportChatSession,
+  createFreshSupportChatSession,
+  getSupportChatSessionForUser,
+  listUserSupportChatSessions,
+  resumeSupportChatSession,
   getSupportChatMessageAttachmentForDownload,
   getSupportEmergencyInfoPayload,
   handleSupportChatUserMessage,
@@ -69,9 +74,44 @@ supportChatRouter.get("/context", async (req, res, next) => {
 
 supportChatRouter.get("/session", async (req, res, next) => {
   try {
-    const session = await getActiveSupportChatSession(req.auth!.id);
+    const sessionId = typeof req.query.sessionId === "string" ? req.query.sessionId.trim() : "";
+    const session = sessionId
+      ? await getSupportChatSessionForUser(req.auth!.id, sessionId)
+      : await getActiveSupportChatSession(req.auth!.id);
     res.json({ session });
   } catch (err) {
+    next(err);
+  }
+});
+
+supportChatRouter.get("/sessions", async (req, res, next) => {
+  try {
+    const sessions = await listUserSupportChatSessions(req.auth!.id);
+    res.json({ sessions });
+  } catch (err) {
+    next(err);
+  }
+});
+
+supportChatRouter.post("/sessions/new", async (req, res, next) => {
+  try {
+    const session = await createFreshSupportChatSession(req.auth!.id);
+    res.status(201).json({ session });
+  } catch (err) {
+    next(err);
+  }
+});
+
+supportChatRouter.post("/sessions/:sessionId/resume", async (req, res, next) => {
+  try {
+    const session = await resumeSupportChatSession(req.auth!.id, req.params.sessionId);
+    res.json({ session });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "No se pudo abrir la conversación";
+    if (message.includes("no encontrada")) {
+      res.status(404).json({ error: message });
+      return;
+    }
     next(err);
   }
 });
@@ -199,12 +239,6 @@ supportChatRouter.post("/ask-media", (req, res, next) => {
           requestHuman?: string;
         };
 
-        const topicNum = Number(topic);
-        if (![1, 2, 3, 4, 5].includes(topicNum)) {
-          res.status(400).json({ error: "topic debe ser un número del 1 al 5" });
-          return;
-        }
-
         let vehicleTyped: SupportVehicle | undefined;
         if (vehicle === "nammi" || vehicle === "aeolus") {
           vehicleTyped = vehicle;
@@ -214,16 +248,10 @@ supportChatRouter.post("/ask-media", (req, res, next) => {
         }
 
         const userId = req.auth!.id;
-        if ((topicNum === 1 || topicNum === 5) && !vehicleTyped) {
-          const resolved = await resolveSupportVehicleForUser(userId);
-          vehicleTyped = resolved.vehicle ?? undefined;
-        }
-
         const q = (question ?? "").trim();
         const wantsHuman = requestHuman === "true" || requestHuman === "1";
-        if (q.length < 1 && !wantsHuman) {
-          // caption opcional si hay archivo
-        }
+        const topicFromBody = Number(topic);
+        const optionalTopic = [1, 2, 3, 4, 5].includes(topicFromBody) ? topicFromBody : undefined;
 
         const storedPath = supportChatRelativePath(userId, file.filename);
         const attachment = { storedPath, mimeType: file.mimetype };
@@ -231,7 +259,7 @@ supportChatRouter.post("/ask-media", (req, res, next) => {
         const handled = await handleSupportChatUserMessage({
           userId,
           sessionId: sessionId?.trim() || undefined,
-          topic: topicNum,
+          topic: optionalTopic,
           question: q.length >= 1 ? q : "",
           requestHuman: wantsHuman,
           fallbackClientEmail: req.auth!.email,
@@ -248,6 +276,13 @@ supportChatRouter.post("/ask-media", (req, res, next) => {
             session: handled.session,
           });
           return;
+        }
+
+        const topicNum =
+          handled.session.topic ?? classifySupportTopic(q || "consulta con adjunto", optionalTopic);
+        if ((topicNum === 1 || topicNum === 5) && !vehicleTyped) {
+          const resolved = await resolveSupportVehicleForUser(userId);
+          vehicleTyped = resolved.vehicle ?? undefined;
         }
 
         const profileName = req.auth?.email?.split("@")[0] ?? undefined;
@@ -337,12 +372,6 @@ supportChatRouter.post("/ask", async (req, res, next) => {
       requestHuman?: boolean;
     };
 
-    const topicNum = Number(topic);
-    if (![1, 2, 3, 4, 5].includes(topicNum)) {
-      res.status(400).json({ error: "topic debe ser un número del 1 al 5" });
-      return;
-    }
-
     let vehicleTyped: SupportVehicle | undefined;
     if (vehicle === "nammi" || vehicle === "aeolus") {
       vehicleTyped = vehicle;
@@ -352,21 +381,19 @@ supportChatRouter.post("/ask", async (req, res, next) => {
     }
 
     const userId = req.auth!.id;
-    if ((topicNum === 1 || topicNum === 5) && !vehicleTyped) {
-      const resolved = await resolveSupportVehicleForUser(userId);
-      vehicleTyped = resolved.vehicle ?? undefined;
-    }
-
     const q = (question ?? "").trim();
     if (q.length < 3 && !requestHuman) {
       res.status(400).json({ error: "Escribe una pregunta de al menos 3 caracteres" });
       return;
     }
 
+    const topicFromBody = Number(topic);
+    const optionalTopic = [1, 2, 3, 4, 5].includes(topicFromBody) ? topicFromBody : undefined;
+
     const handled = await handleSupportChatUserMessage({
       userId,
       sessionId,
-      topic: topicNum,
+      topic: optionalTopic,
       question: q.length >= 1 ? q : "Quiero hablar con un humano",
       requestHuman: Boolean(requestHuman),
       fallbackClientEmail: req.auth!.email,
@@ -382,6 +409,13 @@ supportChatRouter.post("/ask", async (req, res, next) => {
         session: handled.session,
       });
       return;
+    }
+
+    const topicNum =
+      handled.session.topic ?? classifySupportTopic(q, optionalTopic);
+    if ((topicNum === 1 || topicNum === 5) && !vehicleTyped) {
+      const resolved = await resolveSupportVehicleForUser(userId);
+      vehicleTyped = resolved.vehicle ?? undefined;
     }
 
     const profileName = req.auth?.email?.split("@")[0] ?? undefined;
