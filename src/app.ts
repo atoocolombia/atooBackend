@@ -39,8 +39,14 @@ import { walletRouter } from "./routes/wallet.js";
 import { adminWalletRouter } from "./routes/adminWallet.js";
 import { isWalletEngineEnabled } from "./lib/walletFeature.js";
 import { getWompiConfig, isWompiConfigured, isWompiPrivateApiConfigured } from "./lib/wompiConfig.js";
-import { DEPRECATED_GEMINI_MODELS, resolveGeminiModelChain } from "./lib/geminiModels.js";
+import {
+  DEPRECATED_GEMINI_MODELS,
+  resolveGeminiLiveModelChain,
+  resolveGeminiModelChain,
+} from "./lib/geminiModels.js";
 import { pingGemini } from "./lib/geminiChainedContent.js";
+import { getGeminiLivePublicConfig } from "./lib/geminiLiveConfig.js";
+import { SUPPORT_VOICE_PHASE_PLAN } from "./lib/supportVoicePhasePlan.js";
 import { requireAuth, requireAdmin, requireSelfUserParam, requireRole } from "./middleware/auth.js";
 
 const app = express();
@@ -137,6 +143,7 @@ app.get("/health/ai", (_req, res) => {
     configuredModel,
     modelDeprecated: configuredModel ? DEPRECATED_GEMINI_MODELS.has(configuredModel) : false,
     modelChain: resolveGeminiModelChain("[health/ai]"),
+    liveModelChain: resolveGeminiLiveModelChain("[health/ai]"),
     hint: !hasKey
       ? "Falta GEMINI_API_KEY en Railway (https://aistudio.google.com/apikey)."
       : skipAi
@@ -176,6 +183,16 @@ app.get("/health/ai/ping", async (_req, res) => {
     const detail = err instanceof Error ? err.message : String(err);
     res.status(503).json({ ok: false, kind: "unknown", detail: detail.slice(0, 280) });
   }
+});
+
+/** Config de voz (Live API) sin secretos — para diagnóstico y futuro frontend. */
+app.get("/health/ai/live", (_req, res) => {
+  res.status(200).json(getGeminiLivePublicConfig());
+});
+
+/** Plan interno de arranque fase voz (operaciones / desarrollo). */
+app.get("/health/ai/voice-plan", requireAuth, requireRole(UserType.ADMIN, UserType.ANALYST), (_req, res) => {
+  res.status(200).json(SUPPORT_VOICE_PHASE_PLAN);
 });
 
 app.get("/api/v1", (_req, res) => {

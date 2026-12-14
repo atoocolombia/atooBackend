@@ -106,6 +106,13 @@ export function classifyGeminiError(message: string): GeminiCallFailureKind {
   if (/429|Too Many Requests|quota exceeded|Quota exceeded|RESOURCE_EXHAUSTED|rate-limit|rate limits/i.test(message)) {
     return "quota";
   }
+  if (
+    /402|Payment Required|prepay credits|credit balance|depleted|no credits|PAYMENT_REQUIRED/i.test(
+      message,
+    )
+  ) {
+    return "billing";
+  }
   if (/FAILED_PRECONDITION|not available in your country|enable billing/i.test(message)) {
     return "billing";
   }
@@ -131,7 +138,7 @@ export function userMessageForGeminiFailure(
       case "auth":
         return "El asistente no está disponible en este momento. Inténtalo más tarde o contáctanos si el problema continúa.";
       case "billing":
-        return "El asistente no está disponible temporalmente. Inténtalo de nuevo más tarde.";
+        return "El asistente no está disponible: revisa la facturación o los créditos de la API de Gemini e inténtalo de nuevo.";
       case "model":
         return "No pudimos responder en este intento. Vuelve a escribirnos en unos minutos.";
       case "timeout":

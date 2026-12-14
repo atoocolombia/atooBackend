@@ -23,6 +23,19 @@ const DEPRECATED = new Set([
 ]);
 
 const DEFAULT_CHAIN = ["gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
+const DEFAULT_LIVE_CHAIN = ["gemini-live-2.5-flash-native-audio", "gemini-3.8-live"];
+
+function resolveLiveChain() {
+  const primary = process.env.GEMINI_LIVE_MODEL?.trim();
+  const extra = (process.env.GEMINI_LIVE_MODEL_FALLBACKS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const merged = primary
+    ? [primary, ...DEFAULT_LIVE_CHAIN.filter((m) => m !== primary), ...extra]
+    : [...DEFAULT_LIVE_CHAIN, ...extra];
+  return [...new Set(merged)];
+}
 
 function resolveChain() {
   const primary = process.env.GEMINI_MODEL?.trim();
@@ -44,6 +57,10 @@ const configuredModel = process.env.GEMINI_MODEL?.trim() || "(default)";
 console.log("=== Test Gemini (Atoo) ===");
 console.log(`GEMINI_API_KEY: ${apiKey ? "configurada" : "FALTA"}`);
 console.log(`GEMINI_MODEL: ${configuredModel}`);
+console.log(
+  `GEMINI_LIVE_MODEL: ${process.env.GEMINI_LIVE_MODEL?.trim() || "(default live chain)"}`,
+);
+console.log(`Cadena Live (solo referencia; requiere WebSocket): ${resolveLiveChain().join(" → ")}`);
 if (configuredModel !== "(default)" && DEPRECATED.has(configuredModel)) {
   console.warn(`  ⚠ "${configuredModel}" está obsoleto; se usará la cadena por defecto.`);
 }
