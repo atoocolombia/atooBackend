@@ -201,6 +201,8 @@ export async function answerSupportKnowledgeQuestion(input: {
     const { text } = await generateContentWithModelChain(apiKey, parts, "[support-chat]");
     return { answer: text.trim(), sources };
   } catch (err) {
-    throw new Error(geminiErrorToUserFacing(err, "[support-chat]", "supportKnowledgeChat"));
+    throw new Error(
+      geminiErrorToUserFacing(err, "[support-chat]", "supportKnowledgeChat", "support-chat"),
+    );
   }
 }

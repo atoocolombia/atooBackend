@@ -10,9 +10,10 @@ export const DEPRECATED_GEMINI_MODELS = new Set([
   "gemini-2.5-flash-lite",
 ]);
 
+/** Orden probado en local: 2.5 estable; 3.8 y 3.5-lite como respaldo. */
 export const DEFAULT_GEMINI_MODEL_CHAIN = [
-  "gemini-3.8-flash",
   "gemini-2.5-flash",
+  "gemini-3.8-flash",
   "gemini-3.5-flash-lite",
 ] as const;
 

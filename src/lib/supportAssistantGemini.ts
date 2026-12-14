@@ -2,7 +2,10 @@ import { FunctionCallingConfigMode, GoogleGenAI, type Content, type Part } from 
 import type { GeminiContentPart } from "./geminiChainedContent.js";
 import {
   classifyGeminiError,
+  extractGeminiErrorDetails,
   geminiErrorToUserFacing,
+  GeminiModelChainError,
+  type GeminiModelAttempt,
 } from "./geminiChainedContent.js";
 import { resolveGeminiModelChain } from "./geminiModels.js";
 import { listSupportNavForPrompt, type SupportChatNavigateAction } from "./supportAssistantNavigation.js";
@@ -141,7 +144,7 @@ export async function runSupportAssistantGemini(input: {
     },
   ];
 
-  let lastError: unknown;
+  const attempts: GeminiModelAttempt[] = [];
   for (const modelName of chain) {
     const localContents: Content[] = contents.map((c) => ({
       role: c.role,
@@ -228,17 +231,24 @@ export async function runSupportAssistantGemini(input: {
       }
       throw new Error("Demasiadas llamadas a herramientas");
     } catch (err) {
-      lastError = err;
-      const raw = err instanceof Error ? err.message : String(err);
-      const kind = classifyGeminiError(raw);
-      console.error(`${LOG_PREFIX} Fallo asistente con herramientas en "${modelName}" (${kind})`, raw);
-      if (kind === "auth" || kind === "billing") break;
+      const details = extractGeminiErrorDetails(err);
+      const kind = classifyGeminiError(details.summary);
+      attempts.push({ model: modelName, kind, details });
+      console.error(`${LOG_PREFIX} Fallo asistente con herramientas en "${modelName}" (${kind})`, {
+        httpStatus: details.httpStatus,
+        googleStatus: details.googleStatus,
+        googleCode: details.googleCode,
+        reason: details.reason,
+        message: details.googleMessage ?? details.summary,
+      });
     }
   }
 
-  throw lastError ?? new Error("Asistente con herramientas no disponible");
+  throw attempts.length
+    ? new GeminiModelChainError(attempts)
+    : new Error("Asistente con herramientas no disponible");
 }
 
 export function assistantToolsErrorMessage(err: unknown): string {
-  return geminiErrorToUserFacing(err, LOG_PREFIX, "supportAssistantGemini");
+  return geminiErrorToUserFacing(err, LOG_PREFIX, "supportAssistantGemini", "support-chat");
 }
