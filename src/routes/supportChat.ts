@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { Router } from "express";
-import { answerSupportKnowledgeQuestion } from "../lib/supportKnowledgeChat.js";
+import { answerSupportAssistantQuestion } from "../lib/supportAssistantOrchestrator.js";
+import type { SupportChatMessageDto } from "../lib/supportChatSessions.js";
 import { resolveSupportVehicleForUser } from "../lib/resolveSupportVehicleForUser.js";
 import {
   appendBotAnswer,
@@ -25,8 +26,18 @@ import {
   type SupportVehicle,
 } from "../lib/supportKnowledgePaths.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
+import { SUPPORT_NAV_DESTINATIONS, buildSupportNavHref } from "../lib/supportAssistantNavigation.js";
 
 export const supportChatRouter = Router();
+
+function conversationHistoryFromSession(
+  messages: SupportChatMessageDto[],
+): Array<{ role: "user" | "bot" | "agent"; text: string }> {
+  return messages.map((m) => ({
+    role: m.role,
+    text: m.text,
+  }));
+}
 
 supportChatRouter.use(requireAuth, requireRole("USER", "ADMIN"));
 
@@ -34,6 +45,16 @@ const supportChatUpload = createSupportChatMediaUploader();
 
 supportChatRouter.get("/topics", (_req, res) => {
   res.json({ topics: SUPPORT_TOPICS });
+});
+
+supportChatRouter.get("/nav-destinations", (_req, res) => {
+  res.json({
+    destinations: SUPPORT_NAV_DESTINATIONS.map((d) => ({
+      id: d.id,
+      label: d.label,
+      href: buildSupportNavHref(d),
+    })),
+  });
 });
 
 supportChatRouter.get("/context", async (req, res, next) => {
@@ -232,12 +253,14 @@ supportChatRouter.post("/ask-media", (req, res, next) => {
         const profileName = req.auth?.email?.split("@")[0] ?? undefined;
         const absoluteMedia = resolveStoredFile(storedPath);
 
-        const result = await answerSupportKnowledgeQuestion({
+        const result = await answerSupportAssistantQuestion({
+          userId,
           topic: topicNum as SupportTopicId,
           vehicle: vehicleTyped,
           question: q,
           clientName: profileName,
           userMedia: { absolutePath: absoluteMedia, mimeType: file.mimetype },
+          conversationHistory: conversationHistoryFromSession(handled.session.messages),
         });
 
         const session = await appendBotAnswer(handled.session.id, result.answer);
@@ -245,6 +268,7 @@ supportChatRouter.post("/ask-media", (req, res, next) => {
         res.json({
           answer: result.answer,
           sources: result.sources,
+          actions: result.actions,
           sessionId: session.id,
           status: session.status,
           handoff: false,
@@ -362,11 +386,13 @@ supportChatRouter.post("/ask", async (req, res, next) => {
 
     const profileName = req.auth?.email?.split("@")[0] ?? undefined;
 
-    const result = await answerSupportKnowledgeQuestion({
+    const result = await answerSupportAssistantQuestion({
+      userId,
       topic: topicNum as SupportTopicId,
       vehicle: vehicleTyped,
       question: q,
       clientName: profileName,
+      conversationHistory: conversationHistoryFromSession(handled.session.messages),
     });
 
     const session = await appendBotAnswer(handled.session.id, result.answer);
@@ -374,6 +400,7 @@ supportChatRouter.post("/ask", async (req, res, next) => {
     res.json({
       answer: result.answer,
       sources: result.sources,
+      actions: result.actions,
       sessionId: session.id,
       status: session.status,
       handoff: false,
