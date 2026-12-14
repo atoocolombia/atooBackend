@@ -9,19 +9,67 @@ import {
   appendSupportChatActions,
   type SupportChatAction,
 } from "./supportAssistantMessageActions.js";
-import {
-  inferNavigationActionsFromText,
-} from "./supportAssistantNavigation.js";
-import {
-  assistantToolsErrorMessage,
-  runSupportAssistantGemini,
-} from "./supportAssistantGemini.js";
+import { inferNavigationActionsFromText } from "./supportAssistantNavigation.js";
+import { runSupportAssistantGemini } from "./supportAssistantGemini.js";
 import {
   buildPortalContextBundle,
   detectPortalToolsForFallback,
 } from "./supportAssistantPortalTools.js";
+import { logSupportChatPipelineError } from "./supportChatPipelineLog.js";
 
 const LOG_PREFIX = "[support-chat-assistant]";
+
+function knowledgeTopicForBundle(
+  topic: SupportTopicId,
+  vehicle?: SupportVehicle,
+): SupportTopicId {
+  if ((topic === 1 || topic === 5) && !vehicle) {
+    return 3;
+  }
+  return topic;
+}
+
+async function loadKnowledgeParts(input: {
+  topic: SupportTopicId;
+  vehicle?: SupportVehicle;
+  question: string;
+  userMedia?: { absolutePath: string; mimeType: string };
+}): Promise<{ parts: GeminiContentPart[]; sources: string[] }> {
+  const topic = knowledgeTopicForBundle(input.topic, input.vehicle);
+  try {
+    const { docParts, sources, userMediaParts } = await buildSupportKnowledgeBundle({
+      topic,
+      vehicle: input.vehicle,
+      question: input.question,
+      userMedia: input.userMedia,
+    });
+    return { parts: [...docParts, ...userMediaParts], sources };
+  } catch (err) {
+    logSupportChatPipelineError("knowledge-bundle", err, { topic });
+    return { parts: [], sources: [] };
+  }
+}
+
+async function runLegacyKnowledgeAnswer(input: {
+  topic: SupportTopicId;
+  vehicle?: SupportVehicle;
+  question: string;
+  clientName?: string;
+  userMedia?: { absolutePath: string; mimeType: string };
+  conversationHistory: Array<{ role: "user" | "bot" | "agent"; text: string }>;
+  portalContextJson?: string;
+}): Promise<{ answer: string; sources: string[] }> {
+  const topic = knowledgeTopicForBundle(input.topic, input.vehicle);
+  return answerSupportKnowledgeQuestion({
+    topic,
+    vehicle: input.vehicle,
+    question: input.question,
+    clientName: input.clientName,
+    userMedia: input.userMedia,
+    conversationHistory: input.conversationHistory,
+    portalContextJson: input.portalContextJson,
+  });
+}
 
 export async function answerSupportAssistantQuestion(input: {
   userId: string;
@@ -39,18 +87,17 @@ export async function answerSupportAssistantQuestion(input: {
 
   const question = input.question.trim();
   const category = topicLabel(input.topic, input.vehicle);
-
-  const { docParts, sources, userMediaParts } = await buildSupportKnowledgeBundle({
+  const { parts: knowledgeAndMediaParts, sources } = await loadKnowledgeParts({
     topic: input.topic,
     vehicle: input.vehicle,
     question,
     userMedia: input.userMedia,
   });
-  const knowledgeAndMediaParts: GeminiContentPart[] = [...docParts, ...userMediaParts];
 
   let answer = "";
   let navigationActions: SupportChatAction[] = [];
 
+  // 1) Gemini + function calling (si hay documentos o solo datos de portal)
   try {
     const toolResult = await runSupportAssistantGemini({
       apiKey,
@@ -64,26 +111,56 @@ export async function answerSupportAssistantQuestion(input: {
     answer = toolResult.answer;
     navigationActions = toolResult.navigationActions;
     console.info(
-      `${LOG_PREFIX} Respuesta con herramientas (usedTools=${toolResult.usedTools}, nav=${navigationActions.length})`,
+      `${LOG_PREFIX} OK herramientas usedTools=${toolResult.usedTools} nav=${navigationActions.length}`,
     );
   } catch (toolsErr) {
-    console.warn(
-      `${LOG_PREFIX} Fallback sin function calling:`,
-      toolsErr instanceof Error ? toolsErr.message : toolsErr,
-    );
-    const toolNames = detectPortalToolsForFallback(question, input.topic);
-    const portalContextJson = await buildPortalContextBundle(input.userId, toolNames);
-    const kb = await answerSupportKnowledgeQuestion({
+    logSupportChatPipelineError("gemini-tools", toolsErr, {
+      userId: input.userId,
       topic: input.topic,
-      vehicle: input.vehicle,
-      question,
-      clientName: input.clientName,
-      userMedia: input.userMedia,
-      conversationHistory: input.conversationHistory,
-      portalContextJson,
+      questionLen: question.length,
     });
-    answer = kb.answer;
-    navigationActions = inferNavigationActionsFromText(`${question}\n${answer}`);
+
+    // 2) generateContent clásico + contexto de portal inyectado
+    try {
+      const toolNames = detectPortalToolsForFallback(question, input.topic);
+      let portalContextJson = "";
+      try {
+        portalContextJson = await buildPortalContextBundle(input.userId, toolNames);
+      } catch (portalErr) {
+        logSupportChatPipelineError("portal-bundle", portalErr, { userId: input.userId });
+      }
+      const kb = await runLegacyKnowledgeAnswer({
+        ...input,
+        portalContextJson: portalContextJson || undefined,
+      });
+      answer = kb.answer;
+      navigationActions = inferNavigationActionsFromText(`${question}\n${answer}`);
+      console.info(`${LOG_PREFIX} OK fallback knowledge+portal`);
+    } catch (knowledgeErr) {
+      logSupportChatPipelineError("knowledge-portal-fallback", knowledgeErr, {
+        userId: input.userId,
+        topic: input.topic,
+      });
+
+      // 3) Solo knowledge histórico (sin portal), como antes del orquestador
+      try {
+        const kb = await runLegacyKnowledgeAnswer(input);
+        answer = kb.answer;
+        navigationActions = inferNavigationActionsFromText(`${question}\n${answer}`);
+        console.info(`${LOG_PREFIX} OK fallback knowledge-only`);
+      } catch (legacyErr) {
+        logSupportChatPipelineError("knowledge-only-fallback", legacyErr, {
+          userId: input.userId,
+          topic: input.topic,
+        });
+        const msg =
+          legacyErr instanceof Error
+            ? legacyErr.message
+            : "No pudimos consultar el asistente en este momento.";
+        answer = msg;
+        navigationActions = [];
+      }
+    }
   }
 
   if (!navigationActions.length) {
@@ -92,8 +169,4 @@ export async function answerSupportAssistantQuestion(input: {
 
   const stored = appendSupportChatActions(answer, navigationActions);
   return { answer: stored, sources, actions: navigationActions };
-}
-
-export function wrapAssistantError(err: unknown): string {
-  return assistantToolsErrorMessage(err);
 }

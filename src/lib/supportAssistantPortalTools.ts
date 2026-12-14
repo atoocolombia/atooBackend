@@ -168,7 +168,7 @@ export async function runPortalReadTool(
     case "get_payments_snapshot": {
       const legacy = await buildClientPaymentSummary(userId).catch(() => null);
       const walletOn = isWalletEngineEnabled();
-      const wallet = walletOn ? await buildWalletAccount(userId) : null;
+      const wallet = walletOn ? await buildWalletAccount(userId).catch(() => null) : null;
       return {
         result: {
           walletEngineEnabled: walletOn,

@@ -2,8 +2,13 @@ import { Prisma } from "@prisma/client";
 import type { ErrorRequestHandler } from "express";
 import { platformMessage } from "../lib/userFacingMessage.js";
 
-export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
-  console.error(err);
+export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
+  console.error("[http-error]", {
+    method: req.method,
+    path: req.path,
+    message: err instanceof Error ? err.message : String(err),
+    stack: err instanceof Error ? err.stack : undefined,
+  });
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === "P2025") {
       res.status(404).json({ error: "Registro no encontrado" });

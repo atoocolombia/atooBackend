@@ -2,6 +2,10 @@ import fs from "node:fs";
 import { Router } from "express";
 import { answerSupportAssistantQuestion } from "../lib/supportAssistantOrchestrator.js";
 import { classifySupportTopic } from "../lib/supportAssistantTopicClassifier.js";
+import {
+  isUserFacingSupportChatMessage,
+  logSupportChatPipelineError,
+} from "../lib/supportChatPipelineLog.js";
 import type { SupportChatMessageDto } from "../lib/supportChatSessions.js";
 import { resolveSupportVehicleForUser } from "../lib/resolveSupportVehicleForUser.js";
 import {
@@ -310,16 +314,9 @@ supportChatRouter.post("/ask-media", (req, res, next) => {
           session,
         });
       } catch (err) {
+        logSupportChatPipelineError("ask-media", err, { userId: req.auth!.id });
         const message = err instanceof Error ? err.message : "No se pudo procesar la pregunta";
-        if (
-          message.includes("documentos") ||
-          message.includes("pregunta") ||
-          message.includes("modelo de vehículo") ||
-          message.includes("configurado") ||
-          message.includes("mensaje") ||
-          message.includes("archivo") ||
-          message.includes("pesad")
-        ) {
+        if (isUserFacingSupportChatMessage(message) || message.includes("pesad")) {
           res.status(400).json({ error: message });
           return;
         }
@@ -441,14 +438,9 @@ supportChatRouter.post("/ask", async (req, res, next) => {
       session,
     });
   } catch (err) {
+    logSupportChatPipelineError("ask", err, { userId: req.auth!.id });
     const message = err instanceof Error ? err.message : "No se pudo procesar la pregunta";
-    if (
-      message.includes("documentos") ||
-      message.includes("pregunta") ||
-      message.includes("modelo de vehículo") ||
-      message.includes("configurado") ||
-      message.includes("mensaje")
-    ) {
+    if (isUserFacingSupportChatMessage(message)) {
       res.status(400).json({ error: message });
       return;
     }

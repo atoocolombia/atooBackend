@@ -188,18 +188,29 @@ export async function runSupportAssistantGemini(input: {
             }
             usedToolNames.add(toolName);
             const args = (call.args ?? {}) as Record<string, unknown>;
-            const { result, navigationActions: nav } = await runPortalReadTool(
-              toolName,
-              args,
-              input.userId,
-            );
-            if (nav?.length) navigationActions.push(...nav);
-            responseParts.push({
-              functionResponse: {
-                name: toolName,
-                response: result as Record<string, unknown>,
-              },
-            });
+            try {
+              const { result, navigationActions: nav } = await runPortalReadTool(
+                toolName,
+                args,
+                input.userId,
+              );
+              if (nav?.length) navigationActions.push(...nav);
+              responseParts.push({
+                functionResponse: {
+                  name: toolName,
+                  response: result as Record<string, unknown>,
+                },
+              });
+            } catch (toolErr) {
+              const msg = toolErr instanceof Error ? toolErr.message : String(toolErr);
+              console.error(`${LOG_PREFIX} Tool ${toolName} falló:`, msg);
+              responseParts.push({
+                functionResponse: {
+                  name: toolName,
+                  response: { error: msg },
+                },
+              });
+            }
           }
           localContents.push({ role: "user", parts: responseParts });
           continue;
