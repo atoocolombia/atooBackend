@@ -9,7 +9,25 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     message: err instanceof Error ? err.message : String(err),
     stack: err instanceof Error ? err.stack : undefined,
   });
+  if (err instanceof Prisma.PrismaClientInitializationError) {
+    res.status(503).json({
+      error: platformMessage(
+        "No podemos conectar con la base de datos en este momento. Intenta de nuevo en unos minutos.",
+      ),
+    });
+    return;
+  }
+
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    /** Conexión / disponibilidad del motor SQL (típico en caídas de Postgres en Railway). */
+    if (err.code === "P1001" || err.code === "P1002" || err.code === "P1008" || err.code === "P1017") {
+      res.status(503).json({
+        error: platformMessage(
+          "No podemos conectar con la base de datos en este momento. Intenta de nuevo en unos minutos.",
+        ),
+      });
+      return;
+    }
     if (err.code === "P2025") {
       res.status(404).json({ error: "Registro no encontrado" });
       return;

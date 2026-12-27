@@ -46,6 +46,7 @@ import {
 } from "./lib/geminiModels.js";
 import { pingGemini } from "./lib/geminiChainedContent.js";
 import { getGeminiLivePublicConfig } from "./lib/geminiLiveConfig.js";
+import { checkPrismaDatabase } from "./lib/prismaHealth.js";
 import { SUPPORT_VOICE_PHASE_PLAN } from "./lib/supportVoicePhasePlan.js";
 import { requireAuth, requireAdmin, requireSelfUserParam, requireRole } from "./middleware/auth.js";
 
@@ -109,6 +110,16 @@ app.use(express.json());
 
 app.use("/webhooks/whatsapp", whatsappWebhookRouter);
 app.use("/webhooks/wompi", wompiWebhookRouter);
+
+/** Prueba real a Postgres (login y el resto dependen de esto). */
+app.get("/health/db", async (_req, res) => {
+  const result = await checkPrismaDatabase();
+  res.status(result.ok ? 200 : 503).json({
+    ok: result.ok,
+    latencyMs: result.latencyMs,
+    ...(result.ok ? {} : { code: result.code ?? null, detail: result.detail ?? null }),
+  });
+});
 
 app.get("/health", (_req, res) => {
   let wompiEventsSecretConfigured = false;
