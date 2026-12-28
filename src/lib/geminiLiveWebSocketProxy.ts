@@ -24,7 +24,10 @@ import {
   resolveGeminiLiveVoiceName,
   SUPPORT_VOICE_LIVE_WS_PATH,
 } from "./geminiLiveConfig.js";
-import { resolveGeminiLiveModelChain } from "./geminiModels.js";
+import {
+  isGeminiLiveModelUnavailableSignal,
+  resolveGeminiLiveModelChain,
+} from "./geminiModels.js";
 
 const LOG = "[gemini-live-proxy]";
 
@@ -204,12 +207,34 @@ type LiveSession = {
   client: WebSocket;
   upstream: WebSocket | null;
   modelIndex: number;
+  upstreamSetupComplete: boolean;
+  /** Evita tratar un cierre intencional (fallback de modelo) como fin de sesión. */
+  suppressUpstreamCloseOnce: boolean;
   startedAt: number;
   lastActivityAt: number;
   maxTimer: ReturnType<typeof setTimeout> | null;
   idleTimer: ReturnType<typeof setTimeout> | null;
   closing: boolean;
 };
+
+function tryAdvanceLiveModel(session: LiveSession, cause: string): boolean {
+  const chain = resolveGeminiLiveModelChain(LOG);
+  const current = chain[session.modelIndex];
+  if (session.modelIndex + 1 >= chain.length) return false;
+  session.modelIndex += 1;
+  const next = chain[session.modelIndex];
+  console.warn(`${LOG} modelo ${current} no disponible (${cause}); probando ${next}`);
+  session.suppressUpstreamCloseOnce = true;
+  session.upstreamSetupComplete = false;
+  try {
+    session.upstream?.close();
+  } catch {
+    // ignore
+  }
+  session.upstream = null;
+  connectUpstream(session);
+  return true;
+}
 
 function touchActivity(session: LiveSession): void {
   session.lastActivityAt = Date.now();
@@ -220,12 +245,16 @@ function touchActivity(session: LiveSession): void {
   }, idleMs);
 }
 
-function endSession(session: LiveSession, reason: string): void {
+function endSession(session: LiveSession, reason: string, detail?: string): void {
   if (session.closing) return;
   session.closing = true;
   if (session.maxTimer) clearTimeout(session.maxTimer);
   if (session.idleTimer) clearTimeout(session.idleTimer);
-  sendClient(session.client, { type: "ended", reason });
+  sendClient(session.client, {
+    type: "ended",
+    reason,
+    ...(detail?.trim() ? { detail: detail.trim() } : {}),
+  });
   try {
     session.upstream?.close();
   } catch {
@@ -276,6 +305,7 @@ function connectUpstream(session: LiveSession): void {
 
   const upstream = new WebSocket(url);
   session.upstream = upstream;
+  session.upstreamSetupComplete = false;
 
   upstream.on("open", () => {
     upstream.send(buildSetupMessage(model));
@@ -291,7 +321,8 @@ function connectUpstream(session: LiveSession): void {
       return;
     }
 
-    if (msg.setupComplete) {
+    if (msg.setupComplete != null) {
+      session.upstreamSetupComplete = true;
       sendClient(session.client, {
         type: "session",
         status: "active",
@@ -305,19 +336,15 @@ function connectUpstream(session: LiveSession): void {
       const detail = asRecord(msg.error);
       const message = String(detail?.message ?? "Error del proveedor de voz.");
       console.warn(`${LOG} upstream error on ${model}:`, message);
-      const chainLen = resolveGeminiLiveModelChain(LOG).length;
-      if (session.modelIndex + 1 < chainLen && /not found|invalid model|404/i.test(message)) {
-        session.modelIndex += 1;
-        try {
-          upstream.close();
-        } catch {
-          // ignore
-        }
-        connectUpstream(session);
+      if (
+        !session.upstreamSetupComplete &&
+        isGeminiLiveModelUnavailableSignal({ message }) &&
+        tryAdvanceLiveModel(session, message)
+      ) {
         return;
       }
       sendClient(session.client, { type: "error", code: "upstream", message });
-      endSession(session, "upstream_error");
+      endSession(session, "upstream_error", message);
       return;
     }
 
@@ -349,10 +376,35 @@ function connectUpstream(session: LiveSession): void {
     }
   });
 
-  upstream.on("close", () => {
-    if (!session.closing) {
-      endSession(session, "upstream_closed");
+  upstream.on("close", (code, reasonBuf) => {
+    if (session.closing) return;
+    if (session.suppressUpstreamCloseOnce) {
+      session.suppressUpstreamCloseOnce = false;
+      return;
     }
+    const reasonStr = reasonBuf?.toString?.() ?? "";
+    if (
+      !session.upstreamSetupComplete &&
+      isGeminiLiveModelUnavailableSignal({ closeCode: code, message: reasonStr }) &&
+      tryAdvanceLiveModel(session, `${code} ${reasonStr}`.trim())
+    ) {
+      return;
+    }
+    if (!session.upstreamSetupComplete) {
+      const detail =
+        reasonStr.trim() ||
+        (code ? `Proveedor de voz cerró la conexión (código ${code}).` : undefined);
+      sendClient(session.client, {
+        type: "error",
+        code: "upstream",
+        message:
+          detail ??
+          "No se pudo iniciar la sesión de voz con Gemini Live. Revisa GEMINI_LIVE_MODEL.",
+      });
+      endSession(session, "upstream_error", detail);
+      return;
+    }
+    endSession(session, "upstream_closed", reasonStr.trim() || undefined);
   });
 
   upstream.on("error", (err) => {
@@ -411,6 +463,8 @@ function attachClient(ws: WebSocket, userId: string): void {
     client: ws,
     upstream: null,
     modelIndex: 0,
+    upstreamSetupComplete: false,
+    suppressUpstreamCloseOnce: false,
     startedAt: Date.now(),
     lastActivityAt: Date.now(),
     maxTimer: null,
