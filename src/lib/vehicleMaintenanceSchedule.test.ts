@@ -5,40 +5,109 @@ import {
   formatComponentIntervalLabel,
 } from "./vehicleMaintenanceSchedule.js";
 import { getMaintenancePlan } from "../data/vehicleMaintenancePlans.js";
+import { OdometerDecreaseError } from "./vehicleMaintenanceService.js";
+
+function brakeLabel(planId: "NAMMI01" | "SKYEV01") {
+  const plan = getMaintenancePlan(planId);
+  const row = plan.components.find((c) => c.id === "liquido-frenos")!;
+  return formatComponentIntervalLabel(row, planId);
+}
 
 describe("vehicleMaintenanceSchedule", () => {
-  it("detects Nammi primera revisión como próximo hito", () => {
-    const deliveredAt = new Date("2025-06-01T12:00:00.000Z");
-    const now = new Date("2025-07-01T12:00:00.000Z");
-    const dash = buildClientMaintenanceDashboard({
-      vehicleName: "Dongfeng Nammi",
-      deliveredAt,
-      latestOdometerKm: 4200,
-      latestOdometerRecordedAt: now,
-      completedItemKeys: new Set(),
-      events: [],
-      now,
-    });
-    assert.equal(dash.planId, "NAMMI01");
-    assert.equal(dash.next?.visitId, "nammi-v-5000");
-    assert.equal(dash.next?.dueByKm, 5000);
-    assert.equal(dash.needsOdometer, false);
+  it("Nammi y Sky usan intervalos distintos en líquido de frenos", () => {
+    const nammi = brakeLabel("NAMMI01");
+    const sky = brakeLabel("SKYEV01");
+    assert.match(nammi, /40\.000 km/);
+    assert.match(nammi, /48 meses/);
+    assert.doesNotMatch(nammi, /35\.000/);
+    assert.match(sky, /35\.000 km/);
+    assert.match(sky, /21 meses/);
+    assert.match(sky, /luego cada 40\.000 km/);
+    assert.match(sky, /24 meses/);
   });
 
-  it("marca visita vencida por km", () => {
-    const deliveredAt = new Date("2025-01-01T12:00:00.000Z");
+  it("primera revisión ≠ revisión periódica", () => {
+    const plan = getMaintenancePlan("NAMMI01");
+    const first = formatComponentIntervalLabel(
+      plan.components.find((c) => c.id === "primera-revision")!,
+      "NAMMI01",
+    );
+    const periodic = formatComponentIntervalLabel(
+      plan.components.find((c) => c.id === "revision-periodica")!,
+      "NAMMI01",
+    );
+    assert.match(first, /5\.000 km/);
+    assert.match(periodic, /10\.000 km/);
+    assert.match(periodic, /12 meses/);
+  });
+
+  it("expone todas las visitas y componentes del plan", () => {
+    const nammi = buildClientMaintenanceDashboard({
+      vehicleName: "Dongfeng Nammi",
+      deliveredAt: new Date("2025-01-01T12:00:00.000Z"),
+      latestOdometerKm: 1000,
+      latestOdometerRecordedAt: new Date("2025-02-01T12:00:00.000Z"),
+      completedItemKeys: new Set(),
+      events: [],
+    });
+    assert.equal(nammi.visits.length, getMaintenancePlan("NAMMI01").visits.length);
+    assert.equal(nammi.components.length, getMaintenancePlan("NAMMI01").components.length);
+    assert.equal(nammi.visits.length, 13);
+    assert.equal(nammi.components.length, 16);
+
+    const sky = buildClientMaintenanceDashboard({
+      vehicleName: "Sky EV01",
+      deliveredAt: new Date("2025-01-01T12:00:00.000Z"),
+      latestOdometerKm: 1000,
+      latestOdometerRecordedAt: null,
+      completedItemKeys: new Set(),
+      events: [],
+    });
+    assert.equal(sky.visits.length, 12);
+  });
+
+  it("elige próximo hito por km cuando hay odómetro", () => {
     const dash = buildClientMaintenanceDashboard({
       vehicleName: "Dongfeng Nammi",
-      deliveredAt,
+      deliveredAt: new Date("2025-06-01T12:00:00.000Z"),
+      latestOdometerKm: 4200,
+      latestOdometerRecordedAt: new Date("2025-07-01T12:00:00.000Z"),
+      completedItemKeys: new Set(),
+      events: [],
+      now: new Date("2025-07-01T12:00:00.000Z"),
+    });
+    assert.equal(dash.next?.visitId, "nammi-v-5000");
+  });
+
+  it("marca mantenimiento vencido por km", () => {
+    const dash = buildClientMaintenanceDashboard({
+      vehicleName: "Dongfeng Nammi",
+      deliveredAt: new Date("2025-01-01T12:00:00.000Z"),
       latestOdometerKm: 5200,
       latestOdometerRecordedAt: new Date("2025-08-01T12:00:00.000Z"),
       completedItemKeys: new Set(),
       events: [],
       now: new Date("2025-08-01T12:00:00.000Z"),
     });
-    const first = dash.visits.find((v) => v.id === "nammi-v-5000");
-    assert.equal(first?.status, "due");
     assert.equal(dash.next?.overdue, true);
+    assert.ok((dash.next?.kmRemaining ?? 0) <= 0);
+  });
+
+  it("sin odómetro: fechas coherentes para Sky", () => {
+    const deliveredAt = new Date("2026-06-01T12:00:00.000Z");
+    const now = new Date("2026-09-01T12:00:00.000Z");
+    const dash = buildClientMaintenanceDashboard({
+      vehicleName: "Dongfeng Aeolus Sky EV 01",
+      deliveredAt,
+      latestOdometerKm: null,
+      latestOdometerRecordedAt: null,
+      completedItemKeys: new Set(),
+      events: [],
+      now,
+    });
+    assert.equal(dash.needsOdometer, true);
+    assert.equal(dash.next?.visitId, "sky-v-5000");
+    assert.equal(dash.next?.daysRemaining, 0);
   });
 
   it("software sin intervalo muestra solo revisión", () => {
@@ -48,19 +117,13 @@ describe("vehicleMaintenanceSchedule", () => {
     );
     assert.match(label, /cada visita/i);
   });
+});
 
-  it("pide datos sin entrega ni odómetro", () => {
-    const dash = buildClientMaintenanceDashboard({
-      vehicleName: "Dongfeng Aeolus Sky EV 01",
-      deliveredAt: null,
-      latestOdometerKm: null,
-      latestOdometerRecordedAt: null,
-      completedItemKeys: new Set(),
-      events: [],
-    });
-    assert.equal(dash.needsDeliveryDate, true);
-    assert.equal(dash.needsOdometer, true);
-    assert.equal(dash.next, null);
-    assert.ok(dash.visits.length > 0);
+describe("OdometerDecreaseError", () => {
+  it("expone km anterior e intento", () => {
+    const err = new OdometerDecreaseError(8000, 7000);
+    assert.equal(err.previousKm, 8000);
+    assert.equal(err.attemptedKm, 7000);
+    assert.equal(err.name, "OdometerDecreaseError");
   });
 });

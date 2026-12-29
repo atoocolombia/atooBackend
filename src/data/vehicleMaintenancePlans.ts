@@ -1,5 +1,6 @@
 /**
  * Plan de mantenimiento orientativo (Nammi / Sky). Editar aquí intervalos y visitas.
+ * Fuente: docs/mantenimientos-vehiculos-electricos.md (dic-2025).
  */
 
 export type VehicleMaintenancePlanId = "NAMMI01" | "SKYEV01";
@@ -39,7 +40,7 @@ export type VehicleMaintenancePlanSpec = {
 };
 
 const DISCLAIMER =
-  "Esta es una guía basada en manuales del fabricante de otros mercados. El taller autorizado de atoo confirma qué toca en tu vehículo y cuándo agendar.";
+  "Esta es una guía basada en manuales del fabricante de otros mercados. El taller autorizado confirma qué toca en tu vehículo y cuándo agendar.";
 
 const SHARED_COMPONENTS: MaintenanceComponentSpec[] = [
   {
@@ -161,8 +162,9 @@ const SHARED_COMPONENTS: MaintenanceComponentSpec[] = [
   },
 ];
 
+/** Calendario por kilometraje — Nammi (tabla §4 del documento). */
 const NAMMI_VISITS: MaintenanceVisitSpec[] = [
-  { id: "nammi-v-5000", km: 5000, title: "Primera revisión", summary: "Primera revisión general." },
+  { id: "nammi-v-5000", km: 5000, title: "5.000 km", summary: "Primera revisión." },
   {
     id: "nammi-v-10000",
     km: 10000,
@@ -191,10 +193,35 @@ const NAMMI_VISITS: MaintenanceVisitSpec[] = [
     km: 60000,
     monthsAfterDelivery: 72,
     title: "60.000 km o 72 meses",
-    summary: "Cambiar filtro de cabina y aceite del reductor.",
+    summary: "Cambiar filtro de cabina y aceite del reductor. Uso intensivo: líquido de frenos.",
+  },
+  { id: "nammi-v-70000", km: 70000, monthsAfterDelivery: 84, title: "70.000 km", summary: "Alineación." },
+  {
+    id: "nammi-v-80000",
+    km: 80000,
+    monthsAfterDelivery: 96,
+    title: "80.000 km o 96 meses",
+    summary: "Cambiar filtro de cabina, líquido de frenos y refrigerante.",
+  },
+  { id: "nammi-v-90000", km: 90000, monthsAfterDelivery: 108, title: "90.000 km", summary: "Alineación." },
+  {
+    id: "nammi-v-100000",
+    km: 100000,
+    monthsAfterDelivery: 120,
+    title: "100.000 km o 120 meses",
+    summary: "Cambiar filtro de cabina. Uso intensivo: líquido de frenos.",
+  },
+  { id: "nammi-v-110000", km: 110000, monthsAfterDelivery: 132, title: "110.000 km", summary: "Alineación." },
+  {
+    id: "nammi-v-120000",
+    km: 120000,
+    monthsAfterDelivery: 144,
+    title: "120.000 km o 144 meses",
+    summary: "Cambiar filtro, refrigerante y aceite del reductor. Validar líquido de frenos con el taller.",
   },
 ];
 
+/** Calendario Sky EV01 (tabla §4 del documento). */
 const SKY_VISITS: MaintenanceVisitSpec[] = [
   { id: "sky-v-5000", km: 5000, monthsAfterDelivery: 3, title: "5.000 km o 3 meses", summary: "Primera revisión." },
   {
@@ -219,6 +246,36 @@ const SKY_VISITS: MaintenanceVisitSpec[] = [
     monthsAfterDelivery: 33,
     title: "55.000 km o 33 meses",
     summary: "Cambiar filtro, aceite del reductor y balanceo.",
+  },
+  {
+    id: "sky-v-65000",
+    km: 65000,
+    monthsAfterDelivery: 39,
+    title: "65.000 km o 39 meses",
+    summary: "Cambiar refrigerante de motor y batería; limpiar filtro.",
+  },
+  {
+    id: "sky-v-75000",
+    km: 75000,
+    monthsAfterDelivery: 45,
+    title: "75.000 km o 45 meses",
+    summary: "Cambiar filtro de cabina y líquido de frenos; balanceo.",
+  },
+  { id: "sky-v-85000", km: 85000, monthsAfterDelivery: 51, title: "85.000 km", summary: "Limpiar filtro de cabina." },
+  {
+    id: "sky-v-95000",
+    km: 95000,
+    monthsAfterDelivery: 57,
+    title: "95.000 km o 57 meses",
+    summary: "Cambiar filtro, refrigerantes y balanceo. Uso intensivo: valorar líquido de frenos.",
+  },
+  { id: "sky-v-105000", km: 105000, monthsAfterDelivery: 63, title: "105.000 km", summary: "Limpiar filtro de cabina." },
+  {
+    id: "sky-v-115000",
+    km: 115000,
+    monthsAfterDelivery: 69,
+    title: "115.000 km o 69 meses",
+    summary: "Cambiar filtro, líquido de frenos y aceite del reductor; balanceo.",
   },
 ];
 

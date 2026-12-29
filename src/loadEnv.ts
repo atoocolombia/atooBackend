@@ -8,11 +8,22 @@ import { DEPRECATED_GEMINI_MODELS } from "./lib/geminiModels.js";
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const envPath = path.join(backendRoot, ".env");
 
+/** Permite Postgres embebido / CI sin que `.env` local pise variables del proceso. */
+const databaseUrlFromProcess = process.env.DATABASE_URL?.trim() || undefined;
+const portFromProcess = process.env.PORT?.trim() || undefined;
+
 const result = dotenv.config({
   path: envPath,
   /** Si el IDE o el shell exportan GEMINI_API_KEY vacío, igualmente aplica el valor de `.env`. */
   override: true,
 });
+
+if (databaseUrlFromProcess) {
+  process.env.DATABASE_URL = databaseUrlFromProcess;
+}
+if (portFromProcess) {
+  process.env.PORT = portFromProcess;
+}
 
 if (result.error && process.env.NODE_ENV !== "production") {
   console.warn(`[env] No se pudo leer ${envPath}:`, result.error.message);
