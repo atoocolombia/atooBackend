@@ -24,6 +24,12 @@ export const SUPPORT_ASSISTANT_FUNCTION_DECLARATIONS = [
     parametersJsonSchema: { type: "object", properties: {} },
   },
   {
+    name: "get_maintenance_snapshot",
+    description:
+      "Plan de mantenimientos del vehículo: próximo servicio, kilometraje y visitas programadas.",
+    parametersJsonSchema: { type: "object", properties: {} },
+  },
+  {
     name: "get_application_snapshot",
     description: "Estado de la solicitud de ingreso a atoo.",
     parametersJsonSchema: { type: "object", properties: {} },
