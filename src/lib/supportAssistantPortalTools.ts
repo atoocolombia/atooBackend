@@ -234,6 +234,8 @@ export async function runPortalReadTool(
           needsDeliveryDate: maintenance.needsDeliveryDate,
           needsOdometer: maintenance.needsOdometer,
           completedVisits: maintenance.completedVisits.slice(0, 6),
+          overdueVisits: maintenance.overdueVisits.slice(0, 8),
+          upcomingNext: maintenance.next,
           remainingVisits: maintenance.remainingVisits.slice(0, 6),
         },
         navigationActions: [

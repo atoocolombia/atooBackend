@@ -7,6 +7,31 @@ import {
 import { getMaintenancePlan } from "../data/vehicleMaintenancePlans.js";
 import { OdometerDecreaseError } from "./vehicleMaintenanceService.js";
 
+function assertVisitPartition(dash: ReturnType<typeof buildClientMaintenanceDashboard>, planId: "NAMMI01" | "SKYEV01") {
+  const plan = getMaintenancePlan(planId);
+  const buckets = new Map<string, string>();
+  for (const v of dash.completedVisits) {
+    buckets.set(v.visitId, "completed");
+  }
+  for (const v of dash.overdueVisits) {
+    assert.ok(!buckets.has(v.id), `duplicado ${v.id}`);
+    buckets.set(v.id, "overdue");
+  }
+  if (dash.next?.visitId) {
+    assert.ok(!buckets.has(dash.next.visitId), `duplicado ${dash.next.visitId}`);
+    buckets.set(dash.next.visitId, "next");
+    assert.equal(dash.next.overdue, false);
+  }
+  for (const v of dash.remainingVisits) {
+    assert.ok(!buckets.has(v.id), `duplicado ${v.id}`);
+    buckets.set(v.id, "remaining");
+  }
+  for (const visit of plan.visits) {
+    assert.ok(buckets.has(visit.id), `visita sin grupo: ${visit.id}`);
+  }
+  assert.equal(buckets.size, plan.visits.length);
+}
+
 function brakeLabel(planId: "NAMMI01" | "SKYEV01") {
   const plan = getMaintenancePlan(planId);
   const row = plan.components.find((c) => c.id === "liquido-frenos")!;
@@ -79,7 +104,7 @@ describe("vehicleMaintenanceSchedule", () => {
     assert.equal(dash.next?.visitId, "nammi-v-5000");
   });
 
-  it("marca mantenimiento vencido por km", () => {
+  it("con 1 vencida: va a Vencidos y Se acerca es la siguiente al día", () => {
     const dash = buildClientMaintenanceDashboard({
       vehicleName: "Dongfeng Nammi",
       deliveredAt: new Date("2025-01-01T12:00:00.000Z"),
@@ -89,8 +114,10 @@ describe("vehicleMaintenanceSchedule", () => {
       events: [],
       now: new Date("2025-08-01T12:00:00.000Z"),
     });
-    assert.equal(dash.next?.overdue, true);
-    assert.ok((dash.next?.kmRemaining ?? 0) <= 0);
+    assert.deepEqual(dash.overdueVisits.map((v) => v.id), ["nammi-v-5000"]);
+    assert.equal(dash.next?.visitId, "nammi-v-10000");
+    assert.equal(dash.next?.overdue, false);
+    assertVisitPartition(dash, "NAMMI01");
   });
 
   it("sin odómetro: fechas coherentes para Sky", () => {
@@ -106,11 +133,13 @@ describe("vehicleMaintenanceSchedule", () => {
       now,
     });
     assert.equal(dash.needsOdometer, true);
-    assert.equal(dash.next?.visitId, "sky-v-5000");
-    assert.equal(dash.next?.daysRemaining, 0);
+    assert.deepEqual(dash.overdueVisits.map((v) => v.id), ["sky-v-5000"]);
+    assert.equal(dash.next?.visitId, "sky-v-15000");
+    assert.ok((dash.next?.daysRemaining ?? 0) > 0);
+    assertVisitPartition(dash, "SKYEV01");
   });
 
-  it("no lista visitas vencidas sin registro en los que faltan", () => {
+  it("con varias vencidas: todas en Vencidos y Se acerca es la primera futura", () => {
     const dash = buildClientMaintenanceDashboard({
       vehicleName: "Dongfeng Nammi",
       deliveredAt: new Date("2025-06-01T12:00:00.000Z"),
@@ -120,9 +149,25 @@ describe("vehicleMaintenanceSchedule", () => {
       events: [],
       now: new Date("2026-01-15T12:00:00.000Z"),
     });
-    assert.equal(dash.next?.visitId, "nammi-v-5000");
+    assert.deepEqual(dash.overdueVisits.map((v) => v.id), ["nammi-v-5000", "nammi-v-10000"]);
+    assert.equal(dash.next?.visitId, "nammi-v-20000");
     assert.ok(dash.remainingVisits.every((v) => v.targetKm > 12000));
-    assert.ok(!dash.remainingVisits.some((v) => v.id === "nammi-v-10000"));
+    assertVisitPartition(dash, "NAMMI01");
+  });
+
+  it("sin vencidas: Vencidos vacío y cada visita en un solo grupo", () => {
+    const dash = buildClientMaintenanceDashboard({
+      vehicleName: "Dongfeng Nammi",
+      deliveredAt: new Date("2025-06-01T12:00:00.000Z"),
+      latestOdometerKm: 4200,
+      latestOdometerRecordedAt: new Date("2026-01-01T12:00:00.000Z"),
+      completedItemKeys: new Set(),
+      events: [],
+      now: new Date("2026-01-15T12:00:00.000Z"),
+    });
+    assert.equal(dash.overdueVisits.length, 0);
+    assert.equal(dash.next?.visitId, "nammi-v-5000");
+    assertVisitPartition(dash, "NAMMI01");
   });
 
   it("agrupa hechos y pendientes posteriores al próximo", () => {

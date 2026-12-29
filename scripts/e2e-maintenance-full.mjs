@@ -300,17 +300,6 @@ async function main() {
       snap.latestOdometerKm === 8500 && snap.next != null,
     );
 
-    process.env.E2E_API_BASE = API_BASE;
-    process.env.PREVIEW_URL = previewUrl;
-    process.env.E2E_MAINT_PASSWORD = PASS;
-    const uiMod = await import(
-      pathToFileURL(join(frontendRoot, "test-voice", "e2e-analyst-maintenance-ui.mjs")).href,
-    );
-    const uiResults = await uiMod.runAnalystMaintenanceUiE2e();
-    for (const r of uiResults) {
-      record(`UI: ${r.name}`, r.ok, r.detail);
-    }
-
     const batchHigh = await fetch(`${API_BASE}/api/v1/analyst/maintenance/odometer/batch`, {
       method: "POST",
       headers: { Authorization: `Bearer ${tokenAnalyst}`, "Content-Type": "application/json" },
@@ -324,11 +313,45 @@ async function main() {
       headers: { Authorization: `Bearer ${tokenNammi}` },
     });
     const nammi12Body = await nammi12.json();
+    const overdue = nammi12Body.maintenance?.overdueVisits ?? [];
     const rem = nammi12Body.maintenance?.remainingVisits ?? [];
     record(
-      "remainingVisits sin hitos vencidos omitidos",
-      rem.every((v) => v.targetKm > 12000) && !rem.some((v) => v.id === "nammi-v-10000"),
+      "overdueVisits incluye 5.000 y 10.000 km",
+      overdue.some((v) => v.id === "nammi-v-5000") && overdue.some((v) => v.id === "nammi-v-10000"),
     );
+    record(
+      "Se acerca es nammi-v-20000 (sin vencidos)",
+      nammi12Body.maintenance?.next?.visitId === "nammi-v-20000" &&
+        nammi12Body.maintenance?.next?.overdue === false,
+    );
+    record(
+      "remainingVisits solo posteriores al próximo al día",
+      rem.every((v) => v.targetKm > 20000) && !rem.some((v) => v.id === "nammi-v-10000"),
+    );
+
+    process.env.E2E_API_BASE = API_BASE;
+    process.env.PREVIEW_URL = previewUrl;
+    process.env.E2E_MAINT_PASSWORD = PASS;
+    log("\nCapturando pantallas v4…");
+    execSync("node capture-maintenance-v4.mjs", {
+      cwd: join(frontendRoot, "test-voice"),
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        E2E_API_BASE: API_BASE,
+        PREVIEW_URL: previewUrl,
+        E2E_MAINT_PASSWORD: PASS,
+      },
+    });
+    record("Capturas v4 PNG (3 archivos)", true);
+
+    const uiMod = await import(
+      pathToFileURL(join(frontendRoot, "test-voice", "e2e-analyst-maintenance-ui.mjs")).href,
+    );
+    const uiResults = await uiMod.runAnalystMaintenanceUiE2e();
+    for (const r of uiResults) {
+      record(`UI: ${r.name}`, r.ok, r.detail);
+    }
 
     const analystRec = await fetch(`${API_BASE}/api/v1/analyst/maintenance/record`, {
       method: "POST",
@@ -381,19 +404,6 @@ async function main() {
     });
     const nokmBody = await nokm.json();
     record("Sin km needsOdometer", nokmBody.maintenance?.needsOdometer === true);
-
-    log("\nCapturando pantallas v3…");
-    execSync("node capture-maintenance-v3.mjs", {
-      cwd: join(frontendRoot, "test-voice"),
-      stdio: "inherit",
-      env: {
-        ...process.env,
-        E2E_API_BASE: API_BASE,
-        PREVIEW_URL: previewUrl,
-        E2E_MAINT_PASSWORD: PASS,
-      },
-    });
-    record("Capturas v3 PNG (4 archivos)", true);
 
     const failed = results.filter((r) => !r.ok);
     log(`\nE2E: ${results.length - failed.length}/${results.length} OK`);
