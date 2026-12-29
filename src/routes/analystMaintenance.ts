@@ -1,7 +1,10 @@
 import { Router } from "express";
 import {
+  listAnalystFleetOdometer,
+  listOdometerHistory,
   loadClientMaintenanceDashboard,
   registerAnalystMaintenanceEvent,
+  registerAnalystOdometerBatch,
 } from "../lib/vehicleMaintenanceService.js";
 import { prisma } from "../lib/prisma.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
@@ -9,6 +12,58 @@ import { requireAuth, requireRole } from "../middleware/auth.js";
 export const analystMaintenanceRouter = Router();
 
 analystMaintenanceRouter.use(requireAuth, requireRole("ANALYST", "ADMIN"));
+
+analystMaintenanceRouter.get("/fleet-odometer", async (_req, res, next) => {
+  try {
+    const fleet = await listAnalystFleetOdometer();
+    res.json(fleet);
+  } catch (err) {
+    next(err);
+  }
+});
+
+analystMaintenanceRouter.get("/odometer/history/:userId", async (req, res, next) => {
+  try {
+    const userId = req.params.userId.trim();
+    const history = await listOdometerHistory(userId);
+    res.json({ history });
+  } catch (err) {
+    next(err);
+  }
+});
+
+analystMaintenanceRouter.post("/odometer/batch", async (req, res, next) => {
+  try {
+    const body = req.body as {
+      readings?: Array<{
+        userId?: string;
+        odometerKm?: number;
+        recordedAt?: string;
+        correctsReadingId?: string | null;
+        voidReason?: string | null;
+      }>;
+    };
+    const rows = body.readings ?? [];
+    if (!rows.length) {
+      res.status(400).json({ error: "Envía al menos una lectura." });
+      return;
+    }
+    const results = await registerAnalystOdometerBatch({
+      registeredByUserId: req.auth!.id,
+      rows: rows.map((r) => ({
+        userId: r.userId ?? "",
+        odometerKm: Number(r.odometerKm),
+        recordedAt: r.recordedAt,
+        correctsReadingId: r.correctsReadingId,
+        voidReason: r.voidReason,
+      })),
+    });
+    const okCount = results.filter((r) => r.ok).length;
+    res.status(okCount ? 200 : 422).json({ results, okCount, total: results.length });
+  } catch (err) {
+    next(err);
+  }
+});
 
 analystMaintenanceRouter.get("/client/:userId", async (req, res, next) => {
   try {

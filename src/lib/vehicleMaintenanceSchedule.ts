@@ -7,7 +7,24 @@ import {
   type VehicleMaintenancePlanId,
 } from "../data/vehicleMaintenancePlans.js";
 
-export type MaintenanceVisitStatus = "completed" | "due" | "upcoming" | "unknown";
+export type MaintenanceVisitStatus = "completed" | "due" | "upcoming" | "later" | "unknown";
+
+export type MaintenanceCompletedRow = {
+  visitId: string;
+  title: string;
+  summary: string;
+  performedAtIso: string;
+  odometerKm: number | null;
+  notes: string | null;
+};
+
+export type MaintenanceRemainingRow = {
+  id: string;
+  title: string;
+  summary: string;
+  targetKm: number;
+  targetDateIso: string | null;
+};
 
 export type MaintenanceVisitRow = {
   id: string;
@@ -49,7 +66,10 @@ export type ClientMaintenanceDashboard = {
   latestOdometerKm: number | null;
   latestOdometerRecordedAtIso: string | null;
   next: MaintenanceNextDue | null;
+  /** @deprecated Usar completedVisits y remainingVisits */
   visits: MaintenanceVisitRow[];
+  completedVisits: MaintenanceCompletedRow[];
+  remainingVisits: MaintenanceRemainingRow[];
   components: MaintenanceComponentRow[];
   recentEvents: Array<{
     planItemKey: string;
@@ -195,6 +215,8 @@ export function buildClientMaintenanceDashboard(input: {
       latestOdometerRecordedAtIso: input.latestOdometerRecordedAt?.toISOString() ?? null,
       next: null,
       visits: [],
+      completedVisits: [],
+      remainingVisits: [],
       components: [],
       recentEvents: input.events.map((e) => ({
         planItemKey: e.planItemKey,
@@ -287,6 +309,52 @@ export function buildClientMaintenanceDashboard(input: {
     if (candidates.length) next = candidates[0]!;
   }
 
+  const eventByVisit = new Map<string, (typeof input.events)[number]>();
+  for (const e of input.events) {
+    if (!eventByVisit.has(e.planItemKey)) eventByVisit.set(e.planItemKey, e);
+  }
+
+  const completedVisits: MaintenanceCompletedRow[] = plan.visits
+    .filter((v) => eventByVisit.has(v.id))
+    .map((v) => {
+      const ev = eventByVisit.get(v.id)!;
+      return {
+        visitId: v.id,
+        title: v.title,
+        summary: v.summary,
+        performedAtIso: ev.performedAt.toISOString(),
+        odometerKm: ev.odometerKm,
+        notes: ev.notes,
+      };
+    })
+    .sort((a, b) => b.performedAtIso.localeCompare(a.performedAtIso));
+
+  const nextVisitId = next?.visitId ?? null;
+  let seenNext = !nextVisitId;
+  const remainingVisits: MaintenanceRemainingRow[] = [];
+  for (const visit of plan.visits) {
+    if (input.completedItemKeys.has(visit.id)) continue;
+    if (!seenNext) {
+      if (visit.id === nextVisitId) seenNext = true;
+      continue;
+    }
+    remainingVisits.push({
+      id: visit.id,
+      title: visit.title,
+      summary: visit.summary,
+      targetKm: visit.km,
+      targetDateIso: deliveredAt ? visitDueDate(deliveredAt, visit)?.toISOString() ?? null : null,
+    });
+  }
+
+  const visitsWithLater: MaintenanceVisitRow[] = visits.map((row) => {
+    if (row.status === "completed") return row;
+    if (nextVisitId && row.id !== nextVisitId && row.status === "upcoming") {
+      return { ...row, status: "later" as const };
+    }
+    return row;
+  });
+
   return {
     planId,
     vehicleName: input.vehicleName,
@@ -297,7 +365,9 @@ export function buildClientMaintenanceDashboard(input: {
     latestOdometerKm: input.latestOdometerKm,
     latestOdometerRecordedAtIso: input.latestOdometerRecordedAt?.toISOString() ?? null,
     next,
-    visits,
+    visits: visitsWithLater,
+    completedVisits,
+    remainingVisits,
     components,
     recentEvents: input.events.slice(0, 12).map((e) => ({
       planItemKey: e.planItemKey,

@@ -143,6 +143,7 @@ model User {
   walletPayments        WalletPayment[]         @relation("WalletPayments")
   registeredWalletPayments WalletPayment[]      @relation("WalletPaymentRegistrar")
   vehicleOdometerReadings  VehicleOdometerReading[]
+  registeredOdometerReadings VehicleOdometerReading[] @relation("OdometerReadingsRegistered")
   maintenanceEvents        VehicleMaintenanceEvent[] @relation("ClientMaintenanceEvents")
   registeredMaintenanceEvents VehicleMaintenanceEvent[] @relation("RegisteredMaintenanceEvents")
 }
@@ -154,14 +155,22 @@ enum VehicleOdometerSource {
 
 /// Kilometraje reportado por el cliente o el analista.
 model VehicleOdometerReading {
-  id         String                @id
-  userId     String
-  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  odometerKm Int
-  recordedAt DateTime
-  source     VehicleOdometerSource @default(CLIENT)
-  createdAt  DateTime              @default(now())
+  id                  String                @id
+  userId              String
+  user                User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  odometerKm          Int
+  recordedAt          DateTime
+  source              VehicleOdometerSource @default(CLIENT)
+  registeredByUserId  String?
+  registeredBy        User?                 @relation("OdometerReadingsRegistered", fields: [registeredByUserId], references: [id], onDelete: SetNull)
+  correctsReadingId   String?
+  correctsReading     VehicleOdometerReading?  @relation("OdometerCorrection", fields: [correctsReadingId], references: [id], onDelete: SetNull)
+  supersededBy        VehicleOdometerReading?  @relation("OdometerCorrection")
+  voidedAt            DateTime?
+  voidReason          String?
+  createdAt           DateTime              @default(now())
 
+  @@unique([correctsReadingId])
   @@index([userId, recordedAt(sort: Desc)])
 }
 
