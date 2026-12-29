@@ -76,32 +76,52 @@ function intervalForComponent(
   return planId === "SKYEV01" ? component.sky : component.nammi;
 }
 
+function formatIntervalSpec(spec: MaintenanceIntervalSpec): string {
+  const first: string[] = [];
+  if (spec.km != null && spec.km > 0) first.push(`${spec.km.toLocaleString("es-CO")} km`);
+  if (spec.monthsAfterDelivery != null && spec.monthsAfterDelivery > 0) {
+    first.push(`${spec.monthsAfterDelivery} meses`);
+  }
+  const repeatParts: string[] = [];
+  if (spec.repeatKm != null && spec.repeatKm > 0) {
+    repeatParts.push(`${spec.repeatKm.toLocaleString("es-CO")} km`);
+  }
+  if (spec.repeatMonths != null && spec.repeatMonths > 0) {
+    repeatParts.push(`${spec.repeatMonths} meses`);
+  }
+
+  if (first.length && repeatParts.length) {
+    return `Primera vez a los ${first.join(" o ")}; luego cada ${repeatParts.join(" o ")} (lo que ocurra primero)`;
+  }
+  if (first.length) {
+    return `Cada ${first.join(" o ")} (lo que ocurra primero)`;
+  }
+  if (repeatParts.length) {
+    return `Cada ${repeatParts.join(" o ")} (lo que ocurra primero)`;
+  }
+  return "";
+}
+
 export function formatComponentIntervalLabel(
   component: MaintenanceComponentSpec,
   planId: VehicleMaintenancePlanId,
 ): string {
-  if (component.eachInspection) return "En cada revisión de taller";
-  if (component.changeIntervalUnknown && !component.nammi?.km && !component.sky?.km) {
+  const spec = intervalForComponent(component, planId);
+  const specText = spec ? formatIntervalSpec(spec) : "";
+
+  if (component.eachInspection && !specText) {
+    return "En cada revisión de taller";
+  }
+  if (specText) {
+    if (component.eachInspection) {
+      return `En cada revisión de taller; cambio programado: ${specText}`;
+    }
+    return specText;
+  }
+  if (component.changeIntervalUnknown || component.eachInspection) {
     return "Revisar en cada visita";
   }
-  const spec = intervalForComponent(component, planId);
-  if (!spec) return "Revisar en cada visita";
-  const parts: string[] = [];
-  if (spec.km != null && spec.km > 0) parts.push(`${spec.km.toLocaleString("es-CO")} km`);
-  if (spec.monthsAfterDelivery != null && spec.monthsAfterDelivery > 0) {
-    parts.push(`${spec.monthsAfterDelivery} meses`);
-  }
-  if (spec.repeatKm != null && spec.repeatKm > 0) {
-    parts.push(`luego cada ${spec.repeatKm.toLocaleString("es-CO")} km`);
-  }
-  if (spec.repeatMonths != null && spec.repeatMonths > 0) {
-    parts.push(`luego cada ${spec.repeatMonths} meses`);
-  }
-  if (!parts.length) {
-    if (component.changeIntervalUnknown) return "Revisar en cada visita";
-    return "Sin intervalo publicado";
-  }
-  return `Cada ${parts.join(" o ")} (lo que ocurra primero)`;
+  return "Sin intervalo publicado";
 }
 
 function visitDueDate(deliveredAt: Date, visit: MaintenanceVisitSpec): Date | null {
@@ -242,8 +262,8 @@ export function buildClientMaintenanceDashboard(input: {
         dueByKm: visit.km,
         dueByDateIso: dueDate?.toISOString() ?? null,
         trigger,
-        kmRemaining: kmRemaining != null ? Math.max(0, kmRemaining) : null,
-        daysRemaining: daysRemaining != null ? Math.max(0, daysRemaining) : null,
+        kmRemaining,
+        daysRemaining,
         overdue: kmOver || dateOver,
         visitId: visit.id,
       });
