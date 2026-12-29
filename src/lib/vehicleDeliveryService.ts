@@ -9,6 +9,11 @@ import {
 } from "./deliveryDefaults.js";
 import { generateMixedId } from "./generateMixedId.js";
 import { prisma } from "./prisma.js";
+import {
+  LANDING_WEEKLY_PLAN_WEEKS,
+  resolveCatalogVehicleForDeliveryLabel,
+  shouldApplyPlanBillingPatch,
+} from "./catalogVehicleBilling.js";
 import { buildClientName } from "./mapVehicleDelivery.js";
 import {
   sendDeliveryActivationEmail,
@@ -219,6 +224,20 @@ export async function finalizeClientVehiclePlan(deliveryId: string) {
   const nextInspectionDueAt = new Date(deliveredAt);
   nextInspectionDueAt.setMonth(nextInspectionDueAt.getMonth() + 6);
 
+  const catalog = await resolveCatalogVehicleForDeliveryLabel(vehicleLabel);
+  const installmentAmountCop = catalog?.weeklyPriceCop ?? null;
+  const installmentCount = catalog ? LANDING_WEEKLY_PLAN_WEEKS : null;
+
+  const existingPlan = await prisma.clientVehiclePlan.findUnique({
+    where: { userId: delivery.userId },
+    select: { installmentAmountCop: true, installmentCount: true },
+  });
+
+  const billingPatch =
+    installmentAmountCop != null && shouldApplyPlanBillingPatch(existingPlan)
+      ? { installmentAmountCop, installmentCount, depositAmountCop: null }
+      : {};
+
   await prisma.clientVehiclePlan.upsert({
     where: { userId: delivery.userId },
     create: {
@@ -227,12 +246,16 @@ export async function finalizeClientVehiclePlan(deliveryId: string) {
       vin: delivery.vin,
       deliveredAt,
       nextInspectionDueAt,
+      installmentAmountCop,
+      installmentCount,
+      depositAmountCop: null,
     },
     update: {
       vehicleName: vehicleLabel,
       vin: delivery.vin,
       deliveredAt,
       nextInspectionDueAt,
+      ...billingPatch,
     },
   });
 }
