@@ -62,6 +62,20 @@ export function resolveGeminiLiveLanguageCode(): string {
   return process.env.GEMINI_LIVE_LANGUAGE_CODE?.trim() || "es-CO";
 }
 
+/** Base pública del API (WebSocket de voz debe apuntar aquí, no al dominio Vercel del front). */
+export function resolvePublicApiBaseUrl(): string | null {
+  const explicit = process.env.PUBLIC_API_BASE_URL?.trim();
+  if (explicit) {
+    const base = explicit.replace(/\/+$/, "").replace(/\/api\/v1$/i, "").replace(/\/api$/i, "");
+    return /^https?:\/\//i.test(base) ? base : `https://${base}`;
+  }
+  const railway = process.env.RAILWAY_PUBLIC_DOMAIN?.trim();
+  if (railway) {
+    return `https://${railway.replace(/^https?:\/\//i, "")}`;
+  }
+  return null;
+}
+
 /** Sin secretos: para que el frontend sepa si la fase voz está armada. */
 export function getGeminiLivePublicConfig() {
   const hasKey = Boolean(process.env.GEMINI_API_KEY?.trim());
@@ -74,6 +88,7 @@ export function getGeminiLivePublicConfig() {
     ready: hasKey && featureOn,
     proxyReady: hasKey && featureOn && proxyOn,
     voiceWebSocketPath: SUPPORT_VOICE_LIVE_WS_PATH,
+    apiBaseUrl: resolvePublicApiBaseUrl(),
     maxSessionMs: resolveGeminiLiveMaxSessionMs(),
     idleMs: resolveGeminiLiveIdleMs(),
     modelChain: resolveGeminiLiveModelChain("[health/ai/live]"),
