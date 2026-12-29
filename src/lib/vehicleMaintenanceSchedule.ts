@@ -69,6 +69,7 @@ export type ClientMaintenanceDashboard = {
   /** @deprecated Usar completedVisits y remainingVisits */
   visits: MaintenanceVisitRow[];
   completedVisits: MaintenanceCompletedRow[];
+  overdueVisits: MaintenanceRemainingRow[];
   remainingVisits: MaintenanceRemainingRow[];
   components: MaintenanceComponentRow[];
   recentEvents: Array<{
@@ -228,6 +229,7 @@ export function buildClientMaintenanceDashboard(input: {
       next: null,
       visits: [],
       completedVisits: [],
+      overdueVisits: [],
       remainingVisits: [],
       components: [],
       recentEvents: input.events.map((e) => ({
@@ -270,57 +272,6 @@ export function buildClientMaintenanceDashboard(input: {
     intensiveNote: c.intensiveNote ?? null,
   }));
 
-  let next: MaintenanceNextDue | null = null;
-
-  if (!needsDeliveryDate) {
-    const candidates: MaintenanceNextDue[] = [];
-    const preferKm = input.latestOdometerKm != null;
-
-    for (const visit of plan.visits) {
-      if (input.completedItemKeys.has(visit.id)) continue;
-      const dueDate = visitDueDate(deliveredAt!, visit);
-      const kmRemaining =
-        input.latestOdometerKm != null ? visit.km - input.latestOdometerKm : null;
-      const daysRemaining = dueDate ? daysBetween(now, dueDate) : null;
-      const kmOver = kmRemaining != null && kmRemaining <= 0;
-      const dateOver = daysRemaining != null && daysRemaining <= 0;
-
-      let trigger: MaintenanceNextDue["trigger"] = "unknown";
-      if (kmRemaining != null && daysRemaining != null) trigger = "either";
-      else if (kmRemaining != null) trigger = "km";
-      else if (daysRemaining != null) trigger = "date";
-
-      candidates.push({
-        title: visit.title,
-        action: visit.summary,
-        dueByKm: visit.km,
-        dueByDateIso: dueDate?.toISOString() ?? null,
-        trigger,
-        kmRemaining,
-        daysRemaining,
-        overdue: kmOver || dateOver,
-        visitId: visit.id,
-      });
-    }
-
-    candidates.sort((a, b) =>
-      compareNextVisit(
-        {
-          overdue: a.overdue,
-          kmRemaining: a.kmRemaining,
-          daysRemaining: a.daysRemaining,
-        },
-        {
-          overdue: b.overdue,
-          kmRemaining: b.kmRemaining,
-          daysRemaining: b.daysRemaining,
-        },
-        preferKm,
-      ),
-    );
-    if (candidates.length) next = candidates[0]!;
-  }
-
   const eventByVisit = new Map<string, (typeof input.events)[number]>();
   for (const e of input.events) {
     if (!eventByVisit.has(e.planItemKey)) eventByVisit.set(e.planItemKey, e);
@@ -341,34 +292,58 @@ export function buildClientMaintenanceDashboard(input: {
     })
     .sort((a, b) => b.performedAtIso.localeCompare(a.performedAtIso));
 
-  const nextVisitId = next?.visitId ?? null;
-  let seenNext = !nextVisitId;
+  const overdueVisits: MaintenanceRemainingRow[] = [];
+  let next: MaintenanceNextDue | null = null;
   const remainingVisits: MaintenanceRemainingRow[] = [];
-  for (const visit of plan.visits) {
-    if (input.completedItemKeys.has(visit.id)) continue;
-    if (!seenNext) {
-      if (visit.id === nextVisitId) seenNext = true;
-      continue;
+
+  if (!needsDeliveryDate) {
+    for (const visit of plan.visits) {
+      if (input.completedItemKeys.has(visit.id)) continue;
+
+      const row: MaintenanceRemainingRow = {
+        id: visit.id,
+        title: visit.title,
+        summary: visit.summary,
+        targetKm: visit.km,
+        targetDateIso: deliveredAt ? visitDueDate(deliveredAt, visit)?.toISOString() ?? null : null,
+      };
+
+      if (
+        visitIsOverdue(visit, deliveredAt, input.latestOdometerKm, input.completedItemKeys, now)
+      ) {
+        overdueVisits.push(row);
+        continue;
+      }
+
+      const dueDate = visitDueDate(deliveredAt!, visit);
+      const kmRemaining =
+        input.latestOdometerKm != null ? visit.km - input.latestOdometerKm : null;
+      const daysRemaining = dueDate ? daysBetween(now, dueDate) : null;
+
+      let trigger: MaintenanceNextDue["trigger"] = "unknown";
+      if (kmRemaining != null && daysRemaining != null) trigger = "either";
+      else if (kmRemaining != null) trigger = "km";
+      else if (daysRemaining != null) trigger = "date";
+
+      if (!next) {
+        next = {
+          title: visit.title,
+          action: visit.summary,
+          dueByKm: visit.km,
+          dueByDateIso: dueDate?.toISOString() ?? null,
+          trigger,
+          kmRemaining,
+          daysRemaining,
+          overdue: false,
+          visitId: visit.id,
+        };
+      } else {
+        remainingVisits.push(row);
+      }
     }
-    if (
-      visitIsOverdue(
-        visit,
-        deliveredAt,
-        input.latestOdometerKm,
-        input.completedItemKeys,
-        now,
-      )
-    ) {
-      continue;
-    }
-    remainingVisits.push({
-      id: visit.id,
-      title: visit.title,
-      summary: visit.summary,
-      targetKm: visit.km,
-      targetDateIso: deliveredAt ? visitDueDate(deliveredAt, visit)?.toISOString() ?? null : null,
-    });
   }
+
+  const nextVisitId = next?.visitId ?? null;
 
   const visitsWithLater: MaintenanceVisitRow[] = visits.map((row) => {
     if (row.status === "completed") return row;
@@ -390,6 +365,7 @@ export function buildClientMaintenanceDashboard(input: {
     next,
     visits: visitsWithLater,
     completedVisits,
+    overdueVisits,
     remainingVisits,
     components,
     recentEvents: input.events.slice(0, 12).map((e) => ({

@@ -3,6 +3,7 @@ import { VehicleOdometerSource } from "@prisma/client";
 import { prisma } from "./prisma.js";
 import { buildClientMaintenanceDashboard } from "./vehicleMaintenanceSchedule.js";
 import { currentBogotaWeekRange, isInstantInBogotaWeek } from "./bogotaWeek.js";
+import { resolveClientVehiclePlate } from "./clientVehiclePlate.js";
 import { getMaintenancePlan, resolveMaintenancePlanIdFromVehicleLabel } from "../data/vehicleMaintenancePlans.js";
 
 function newId(): string {
@@ -160,7 +161,7 @@ export async function listAnalystFleetOdometer(): Promise<{
   });
 
   const userIds = plans.map((p) => p.userId);
-  const [readings, weekReadings, gpsPlates, openEvents] = await Promise.all([
+  const [readings, weekReadings, gpsPlates, deliveryRows, openEvents] = await Promise.all([
     prisma.vehicleOdometerReading.findMany({
       where: { userId: { in: userIds }, voidedAt: null },
       orderBy: { recordedAt: "desc" },
@@ -177,6 +178,11 @@ export async function listAnalystFleetOdometer(): Promise<{
       orderBy: { createdAt: "desc" },
       select: { userId: true, plate: true },
     }),
+    prisma.vehicleDelivery.findMany({
+      where: { userId: { in: userIds } },
+      orderBy: { updatedAt: "desc" },
+      select: { userId: true, platesChassisDecl: true },
+    }),
     prisma.vehicleMaintenanceEvent.findMany({
       where: { userId: { in: userIds } },
       select: { userId: true, planItemKey: true },
@@ -188,9 +194,15 @@ export async function listAnalystFleetOdometer(): Promise<{
     if (!latestByUser.has(r.userId)) latestByUser.set(r.userId, r);
   }
   const weekUsers = new Set(weekReadings.map((r) => r.userId));
-  const plateByUser = new Map<string, string>();
+  const gpsPlateByUser = new Map<string, string>();
   for (const g of gpsPlates) {
-    if (g.plate && !plateByUser.has(g.userId)) plateByUser.set(g.userId, g.plate);
+    if (g.plate && !gpsPlateByUser.has(g.userId)) gpsPlateByUser.set(g.userId, g.plate);
+  }
+  const deliveryDeclByUser = new Map<string, string>();
+  for (const d of deliveryRows) {
+    if (d.userId && d.platesChassisDecl && !deliveryDeclByUser.has(d.userId)) {
+      deliveryDeclByUser.set(d.userId, d.platesChassisDecl);
+    }
   }
   const completedByUser = new Map<string, Set<string>>();
   for (const ev of openEvents) {
@@ -214,7 +226,10 @@ export async function listAnalystFleetOdometer(): Promise<{
       clientEmail: p.user.email,
       clientName,
       vehicleName: p.vehicleName,
-      plate: plateByUser.get(p.userId) ?? null,
+      plate: resolveClientVehiclePlate({
+        gpsPlate: gpsPlateByUser.get(p.userId),
+        deliveryPlatesDecl: deliveryDeclByUser.get(p.userId),
+      }),
       vin: p.vin,
       planId,
       latestOdometerKm: latest?.odometerKm ?? null,
