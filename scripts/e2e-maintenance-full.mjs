@@ -255,20 +255,39 @@ async function main() {
       skyBody.maintenance?.visits?.length === 12 && skyBody.maintenance?.components?.length === 16,
     );
 
-    const postKm = await fetch(`${API_BASE}/api/v1/client/maintenance/odometer`, {
+    const clientOdo = await fetch(`${API_BASE}/api/v1/client/maintenance/odometer`, {
       method: "POST",
       headers: { Authorization: `Bearer ${tokenNammi}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ odometerKm: 4300 }),
+      body: JSON.stringify({ odometerKm: 99999 }),
     });
-    record("POST odómetro válido", postKm.status === 201);
+    record("Cliente no puede registrar km", clientOdo.status === 403);
 
-    const postLow = await fetch(`${API_BASE}/api/v1/client/maintenance/odometer`, {
+    const batch = await fetch(`${API_BASE}/api/v1/analyst/maintenance/odometer/batch`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${tokenNammi}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ odometerKm: 4000 }),
+      headers: { Authorization: `Bearer ${tokenAnalyst}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        readings: [
+          { userId: "USR-E2E-NAMMI", odometerKm: 8500 },
+          { userId: "USR-E2E-SKY", odometerKm: 14800 },
+          { userId: "USR-E2E-NAMMI", odometerKm: 8000 },
+        ],
+      }),
     });
-    const lowBody = await postLow.json();
-    record("POST odómetro menor → 409", postLow.status === 409 && lowBody.code === "ODOMETER_DECREASE");
+    const batchBody = await batch.json();
+    const batchOk =
+      batch.status === 200 &&
+      batchBody.okCount === 2 &&
+      batchBody.results?.find((r) => r.userId === "USR-E2E-NAMMI" && r.code === "ODOMETER_DECREASE");
+    record("Batch analista: 2 OK y 1 km menor rechazado", Boolean(batchOk));
+
+    const nammiAfter = await fetch(`${API_BASE}/api/v1/client/maintenance`, {
+      headers: { Authorization: `Bearer ${tokenNammi}` },
+    });
+    const nammiAfterBody = await nammiAfter.json();
+    record(
+      "Cliente ve km actualizado por analista",
+      nammiAfterBody.maintenance?.latestOdometerKm === 8500,
+    );
 
     const analystRec = await fetch(`${API_BASE}/api/v1/analyst/maintenance/record`, {
       method: "POST",
@@ -281,6 +300,29 @@ async function main() {
       }),
     });
     record("Analista registra mantenimiento", analystRec.status === 201);
+
+    const skyAfter = await fetch(`${API_BASE}/api/v1/client/maintenance`, {
+      headers: { Authorization: `Bearer ${tokenSky}` },
+    });
+    const skyAfterBody = await skyAfter.json();
+    record(
+      "Mantenimiento hecho aparece en completedVisits",
+      skyAfterBody.maintenance?.completedVisits?.some((v) => v.visitId === "sky-v-5000"),
+    );
+    record(
+      "Dashboard tiene completedVisits y remainingVisits",
+      Array.isArray(nammiAfterBody.maintenance?.remainingVisits) &&
+        Array.isArray(nammiAfterBody.maintenance?.completedVisits),
+    );
+
+    const fleet = await fetch(`${API_BASE}/api/v1/analyst/maintenance/fleet-odometer`, {
+      headers: { Authorization: `Bearer ${tokenAnalyst}` },
+    });
+    const fleetBody = await fleet.json();
+    record(
+      "Fleet odometer lista entregados",
+      fleet.ok && fleetBody.rows?.length >= 3,
+    );
 
     const nammiSeesSky = await fetch(`${API_BASE}/api/v1/analyst/maintenance/client/USR-E2E-SKY`, {
       headers: { Authorization: `Bearer ${tokenNammi}` },
@@ -299,8 +341,8 @@ async function main() {
     const nokmBody = await nokm.json();
     record("Sin km needsOdometer", nokmBody.maintenance?.needsOdometer === true);
 
-    log("\nCapturando pantallas…");
-    execSync("node capture-maintenance-live.mjs", {
+    log("\nCapturando pantallas v2…");
+    execSync("node capture-maintenance-v2.mjs", {
       cwd: join(frontendRoot, "test-voice"),
       stdio: "inherit",
       env: {
@@ -310,7 +352,7 @@ async function main() {
         E2E_MAINT_PASSWORD: PASS,
       },
     });
-    record("Capturas PNG (6)", true);
+    record("Capturas v2 PNG (cliente + analista)", true);
 
     const failed = results.filter((r) => !r.ok);
     log(`\nE2E: ${results.length - failed.length}/${results.length} OK`);

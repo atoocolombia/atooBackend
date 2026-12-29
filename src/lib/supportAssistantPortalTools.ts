@@ -229,19 +229,12 @@ export async function runPortalReadTool(
           planId: maintenance.planId,
           vehicleName: maintenance.vehicleName,
           latestOdometerKm: maintenance.latestOdometerKm,
+          latestOdometerRecordedAtIso: maintenance.latestOdometerRecordedAtIso,
           next: maintenance.next,
           needsDeliveryDate: maintenance.needsDeliveryDate,
           needsOdometer: maintenance.needsOdometer,
-          upcomingVisits: maintenance.visits
-            .filter((v) => v.status !== "completed")
-            .slice(0, 4)
-            .map((v) => ({
-              id: v.id,
-              title: v.title,
-              status: v.status,
-              targetKm: v.targetKm,
-              targetDateIso: v.targetDateIso,
-            })),
+          completedVisits: maintenance.completedVisits.slice(0, 6),
+          remainingVisits: maintenance.remainingVisits.slice(0, 6),
         },
         navigationActions: [
           toNavigateAction("dashboard_maintenance", "Ver mantenimientos"),

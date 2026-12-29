@@ -110,6 +110,30 @@ describe("vehicleMaintenanceSchedule", () => {
     assert.equal(dash.next?.daysRemaining, 0);
   });
 
+  it("agrupa hechos y pendientes posteriores al próximo", () => {
+    const dash = buildClientMaintenanceDashboard({
+      vehicleName: "Dongfeng Nammi",
+      deliveredAt: new Date("2025-06-01T12:00:00.000Z"),
+      latestOdometerKm: 12000,
+      latestOdometerRecordedAt: new Date("2026-01-01T12:00:00.000Z"),
+      completedItemKeys: new Set(["nammi-v-5000"]),
+      events: [
+        {
+          planItemKey: "nammi-v-5000",
+          performedAt: new Date("2025-09-01T12:00:00.000Z"),
+          odometerKm: 5100,
+          notes: "Primera revisión en taller",
+        },
+      ],
+      now: new Date("2026-01-15T12:00:00.000Z"),
+    });
+    assert.equal(dash.completedVisits.length, 1);
+    assert.equal(dash.completedVisits[0]?.visitId, "nammi-v-5000");
+    assert.ok(dash.next?.visitId);
+    assert.ok(dash.remainingVisits.every((v) => v.id !== dash.next?.visitId));
+    assert.ok(dash.remainingVisits.length > 0);
+  });
+
   it("software sin intervalo muestra solo revisión", () => {
     const label = formatComponentIntervalLabel(
       getMaintenancePlan("NAMMI01").components.find((c) => c.id === "software")!,
