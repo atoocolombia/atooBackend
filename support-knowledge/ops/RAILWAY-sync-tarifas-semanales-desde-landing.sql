@@ -1,7 +1,10 @@
 -- =============================================================================
 -- Sincronizar tarifas de COBRO (cartera) con la landing — solo lectura previa + INSERT.
 -- Fuente de verdad comercial: tabla "CatalogVehicle" (API GET /api/v1/landing/vehicles).
--- NO modifica: "FleetContract", "ClientVehiclePlan", "ClientPayment", "WalletPayment".
+-- NO modifica: "FleetContract", "ClientVehiclePlan", "ClientPayment", "WalletPayment",
+--               ni la fila "VehicleRate" con code = 'DEMO_NAMMI_50K' (contratos existentes
+--               siguen apuntando a esa tarifa por vehicleRateId).
+-- Solo INSERT/UPSERT por code en LANDING_NAMMI_900K y LANDING_SKY_1100K (tarifas nuevas).
 -- Ejecutar en consola SQL de Railway (producción) dentro de una transacción.
 -- =============================================================================
 
@@ -82,10 +85,6 @@ ON CONFLICT (code) DO UPDATE SET
   "extraKmRateCop" = EXCLUDED."extraKmRateCop",
   active = true,
   "updatedAt" = NOW();
-
--- Opcional: desactivar tarifa demo para NUEVOS contratos (no altera contratos ya ligados a DEMO_NAMMI_50K).
--- Descomenta solo si Fernando confirma que no habrá más altas con tarifa demo:
--- UPDATE "VehicleRate" SET active = false, "updatedAt" = NOW() WHERE code = 'DEMO_NAMMI_50K';
 
 -- --- DESPUÉS ---
 SELECT 'VehicleRate después' AS section;

@@ -12,6 +12,7 @@ import { prisma } from "./prisma.js";
 import {
   LANDING_WEEKLY_PLAN_WEEKS,
   resolveCatalogVehicleForDeliveryLabel,
+  shouldApplyPlanBillingPatch,
 } from "./catalogVehicleBilling.js";
 import { buildClientName } from "./mapVehicleDelivery.js";
 import {
@@ -233,9 +234,7 @@ export async function finalizeClientVehiclePlan(deliveryId: string) {
   });
 
   const billingPatch =
-    installmentAmountCop != null &&
-    existingPlan?.installmentAmountCop == null &&
-    existingPlan?.installmentCount == null
+    installmentAmountCop != null && shouldApplyPlanBillingPatch(existingPlan)
       ? { installmentAmountCop, installmentCount, depositAmountCop: null }
       : {};
 

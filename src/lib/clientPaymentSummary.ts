@@ -239,15 +239,6 @@ export async function buildClientPaymentSummary(userId: string): Promise<ClientP
   let installmentAmountCop = plan?.installmentAmountCop ?? null;
   let installmentCount = plan?.installmentCount ?? null;
 
-  // Demo en prod si aún no corrió seed/migración del plan por cuotas
-  if (
-    (installmentAmountCop == null || installmentCount == null) &&
-    email.toLowerCase() === "cliente@gmail.com"
-  ) {
-    installmentAmountCop = 50_000;
-    installmentCount = 26;
-  }
-
   const installmentPlan = Boolean(
     installmentAmountCop != null && installmentAmountCop > 0 && installmentCount != null && installmentCount > 0,
   );
