@@ -4,6 +4,7 @@ import { buildClientPaymentSummary } from "./clientPaymentSummary.js";
 import { buildWalletAccount } from "./walletAccount.js";
 import { isWalletEngineEnabled } from "./walletFeature.js";
 import { listClientInspectionHistory } from "./inspectionHistory.js";
+import { loadClientMaintenanceDashboard } from "./vehicleMaintenanceService.js";
 import { prisma } from "./prisma.js";
 import {
   resolveSupportNavDestination,
@@ -16,6 +17,7 @@ export const PORTAL_TOOL_NAMES = [
   "get_vehicle_and_contract_summary",
   "get_payments_snapshot",
   "get_inspections_snapshot",
+  "get_maintenance_snapshot",
   "get_application_snapshot",
   "get_practical_test_snapshot",
   "suggest_navigation",
@@ -220,6 +222,32 @@ export async function runPortalReadTool(
         },
       };
     }
+    case "get_maintenance_snapshot": {
+      const maintenance = await loadClientMaintenanceDashboard(userId);
+      return {
+        result: {
+          planId: maintenance.planId,
+          vehicleName: maintenance.vehicleName,
+          latestOdometerKm: maintenance.latestOdometerKm,
+          next: maintenance.next,
+          needsDeliveryDate: maintenance.needsDeliveryDate,
+          needsOdometer: maintenance.needsOdometer,
+          upcomingVisits: maintenance.visits
+            .filter((v) => v.status !== "completed")
+            .slice(0, 4)
+            .map((v) => ({
+              id: v.id,
+              title: v.title,
+              status: v.status,
+              targetKm: v.targetKm,
+              targetDateIso: v.targetDateIso,
+            })),
+        },
+        navigationActions: [
+          toNavigateAction("dashboard_maintenance", "Ver mantenimientos"),
+        ].filter((x): x is NonNullable<typeof x> => x != null),
+      };
+    }
     case "get_application_snapshot": {
       const app = await prisma.application.findUnique({
         where: { userId },
@@ -301,6 +329,9 @@ export function detectPortalToolsForFallback(question: string, topic: number): P
   }
   if (/revisi[oó]n|taller|cita|inspecci/i.test(q)) {
     picks.add("get_inspections_snapshot");
+  }
+  if (/mantenimiento|aceite|frenos|filtro|refrigerante|llantas|plumillas|reductor|od[oó]metro/i.test(q)) {
+    picks.add("get_maintenance_snapshot");
   }
   if (/solicitud|postul|aplicaci/i.test(q)) {
     picks.add("get_application_snapshot");

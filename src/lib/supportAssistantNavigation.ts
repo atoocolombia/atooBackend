@@ -17,6 +17,7 @@ export type SupportNavDestinationId =
   | "dashboard_vehicle"
   | "dashboard_payments"
   | "dashboard_inspections"
+  | "dashboard_maintenance"
   | "dashboard_documents"
   | "dashboard_training"
   | "dashboard_settings";
@@ -38,6 +39,7 @@ export const SUPPORT_NAV_DESTINATIONS: SupportNavDestination[] = [
   { id: "dashboard_vehicle", label: "Mi vehículo", path: "/dashboard", dashboardView: "vehicle" },
   { id: "dashboard_payments", label: "Pagos y cartera", path: "/dashboard", dashboardView: "payments" },
   { id: "dashboard_inspections", label: "Revisiones", path: "/dashboard", dashboardView: "inspections" },
+  { id: "dashboard_maintenance", label: "Mantenimientos", path: "/dashboard", dashboardView: "maintenance" },
   { id: "dashboard_documents", label: "Documentos", path: "/dashboard", dashboardView: "documents" },
   { id: "dashboard_training", label: "Capacitaciones", path: "/dashboard", dashboardView: "training" },
   { id: "dashboard_settings", label: "Configuración", path: "/dashboard", dashboardView: "settings" },
@@ -142,6 +144,9 @@ export function inferNavigationActionsFromText(
   }
   if (/veh[ií]culo|mi carro|placa|vin/i.test(q)) push("dashboard_vehicle", "Ver mi vehículo");
   if (/revisi[oó]n|taller|inspecci/i.test(q)) push("dashboard_inspections", "Ver revisiones");
+  if (/mantenimiento|aceite|frenos|filtro|refrigerante|llantas|plumillas|reductor|od[oó]metro/i.test(q)) {
+    push("dashboard_maintenance", "Ver mantenimientos");
+  }
   if (/documento|contrato pdf|papeles/i.test(q)) push("dashboard_documents", "Ver documentos");
   if (/progreso|avance del plan/i.test(q)) {
     if (isClientPortalProgressTabVisible()) {

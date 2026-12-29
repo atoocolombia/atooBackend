@@ -142,6 +142,44 @@ model User {
   walletInvoices        WalletInvoice[]
   walletPayments        WalletPayment[]         @relation("WalletPayments")
   registeredWalletPayments WalletPayment[]      @relation("WalletPaymentRegistrar")
+  vehicleOdometerReadings  VehicleOdometerReading[]
+  maintenanceEvents        VehicleMaintenanceEvent[] @relation("ClientMaintenanceEvents")
+  registeredMaintenanceEvents VehicleMaintenanceEvent[] @relation("RegisteredMaintenanceEvents")
+}
+
+enum VehicleOdometerSource {
+  CLIENT
+  ANALYST
+}
+
+/// Kilometraje reportado por el cliente o el analista.
+model VehicleOdometerReading {
+  id         String                @id
+  userId     String
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  odometerKm Int
+  recordedAt DateTime
+  source     VehicleOdometerSource @default(CLIENT)
+  createdAt  DateTime              @default(now())
+
+  @@index([userId, recordedAt(sort: Desc)])
+}
+
+/// Mantenimiento realizado (registra el analista).
+model VehicleMaintenanceEvent {
+  id                 String   @id
+  userId             String
+  user               User     @relation("ClientMaintenanceEvents", fields: [userId], references: [id], onDelete: Cascade)
+  planItemKey        String
+  performedAt        DateTime
+  odometerKm         Int?
+  notes              String?
+  registeredByUserId String
+  registeredBy       User     @relation("RegisteredMaintenanceEvents", fields: [registeredByUserId], references: [id], onDelete: Restrict)
+  createdAt          DateTime @default(now())
+
+  @@index([userId, performedAt(sort: Desc)])
+  @@index([userId, planItemKey])
 }
 
 enum VehicleHistoryEventType {
