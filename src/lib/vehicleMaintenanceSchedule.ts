@@ -149,6 +149,21 @@ function visitDueDate(deliveredAt: Date, visit: MaintenanceVisitSpec): Date | nu
   return addMonths(deliveredAt, visit.monthsAfterDelivery);
 }
 
+function visitIsOverdue(
+  visit: MaintenanceVisitSpec,
+  deliveredAt: Date | null,
+  odometerKm: number | null,
+  completedKeys: Set<string>,
+  now: Date,
+): boolean {
+  if (completedKeys.has(visit.id)) return false;
+  if (!deliveredAt) return false;
+  const dueDate = visitDueDate(deliveredAt, visit);
+  const kmDue = odometerKm != null && odometerKm >= visit.km;
+  const dateDue = dueDate != null && now >= dueDate;
+  return kmDue || dateDue;
+}
+
 function visitStatus(
   visit: MaintenanceVisitSpec,
   deliveredAt: Date | null,
@@ -158,10 +173,7 @@ function visitStatus(
 ): MaintenanceVisitStatus {
   if (completedKeys.has(visit.id)) return "completed";
   if (!deliveredAt) return "unknown";
-  const dueDate = visitDueDate(deliveredAt, visit);
-  const kmDue = odometerKm != null && odometerKm >= visit.km;
-  const dateDue = dueDate != null && now >= dueDate;
-  if (kmDue || dateDue) return "due";
+  if (visitIsOverdue(visit, deliveredAt, odometerKm, completedKeys, now)) return "due";
   return "upcoming";
 }
 
@@ -336,6 +348,17 @@ export function buildClientMaintenanceDashboard(input: {
     if (input.completedItemKeys.has(visit.id)) continue;
     if (!seenNext) {
       if (visit.id === nextVisitId) seenNext = true;
+      continue;
+    }
+    if (
+      visitIsOverdue(
+        visit,
+        deliveredAt,
+        input.latestOdometerKm,
+        input.completedItemKeys,
+        now,
+      )
+    ) {
       continue;
     }
     remainingVisits.push({

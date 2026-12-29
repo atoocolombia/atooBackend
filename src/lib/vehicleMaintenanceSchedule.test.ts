@@ -110,6 +110,21 @@ describe("vehicleMaintenanceSchedule", () => {
     assert.equal(dash.next?.daysRemaining, 0);
   });
 
+  it("no lista visitas vencidas sin registro en los que faltan", () => {
+    const dash = buildClientMaintenanceDashboard({
+      vehicleName: "Dongfeng Nammi",
+      deliveredAt: new Date("2025-06-01T12:00:00.000Z"),
+      latestOdometerKm: 12000,
+      latestOdometerRecordedAt: new Date("2026-01-01T12:00:00.000Z"),
+      completedItemKeys: new Set(),
+      events: [],
+      now: new Date("2026-01-15T12:00:00.000Z"),
+    });
+    assert.equal(dash.next?.visitId, "nammi-v-5000");
+    assert.ok(dash.remainingVisits.every((v) => v.targetKm > 12000));
+    assert.ok(!dash.remainingVisits.some((v) => v.id === "nammi-v-10000"));
+  });
+
   it("agrupa hechos y pendientes posteriores al próximo", () => {
     const dash = buildClientMaintenanceDashboard({
       vehicleName: "Dongfeng Nammi",
