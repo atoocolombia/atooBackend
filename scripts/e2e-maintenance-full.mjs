@@ -289,6 +289,47 @@ async function main() {
       nammiAfterBody.maintenance?.latestOdometerKm === 8500,
     );
 
+    const snapRaw = execSync("npx tsx scripts/run-maintenance-snapshot.mjs USR-E2E-NAMMI", {
+      cwd: backendRoot,
+      env: serverEnv,
+      encoding: "utf8",
+    });
+    const snap = JSON.parse(snapRaw.trim());
+    record(
+      "get_maintenance_snapshot refleja km tras registro analista",
+      snap.latestOdometerKm === 8500 && snap.next != null,
+    );
+
+    process.env.E2E_API_BASE = API_BASE;
+    process.env.PREVIEW_URL = previewUrl;
+    process.env.E2E_MAINT_PASSWORD = PASS;
+    const uiMod = await import(
+      pathToFileURL(join(frontendRoot, "test-voice", "e2e-analyst-maintenance-ui.mjs")).href,
+    );
+    const uiResults = await uiMod.runAnalystMaintenanceUiE2e();
+    for (const r of uiResults) {
+      record(`UI: ${r.name}`, r.ok, r.detail);
+    }
+
+    const batchHigh = await fetch(`${API_BASE}/api/v1/analyst/maintenance/odometer/batch`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tokenAnalyst}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        readings: [{ userId: "USR-E2E-NAMMI", odometerKm: 12000 }],
+      }),
+    });
+    record("Batch sube Nammi a 12.000 km", batchHigh.ok);
+
+    const nammi12 = await fetch(`${API_BASE}/api/v1/client/maintenance`, {
+      headers: { Authorization: `Bearer ${tokenNammi}` },
+    });
+    const nammi12Body = await nammi12.json();
+    const rem = nammi12Body.maintenance?.remainingVisits ?? [];
+    record(
+      "remainingVisits sin hitos vencidos omitidos",
+      rem.every((v) => v.targetKm > 12000) && !rem.some((v) => v.id === "nammi-v-10000"),
+    );
+
     const analystRec = await fetch(`${API_BASE}/api/v1/analyst/maintenance/record`, {
       method: "POST",
       headers: { Authorization: `Bearer ${tokenAnalyst}`, "Content-Type": "application/json" },
@@ -341,8 +382,8 @@ async function main() {
     const nokmBody = await nokm.json();
     record("Sin km needsOdometer", nokmBody.maintenance?.needsOdometer === true);
 
-    log("\nCapturando pantallas v2…");
-    execSync("node capture-maintenance-v2.mjs", {
+    log("\nCapturando pantallas v3…");
+    execSync("node capture-maintenance-v3.mjs", {
       cwd: join(frontendRoot, "test-voice"),
       stdio: "inherit",
       env: {
@@ -352,7 +393,7 @@ async function main() {
         E2E_MAINT_PASSWORD: PASS,
       },
     });
-    record("Capturas v2 PNG (cliente + analista)", true);
+    record("Capturas v3 PNG (4 archivos)", true);
 
     const failed = results.filter((r) => !r.ok);
     log(`\nE2E: ${results.length - failed.length}/${results.length} OK`);
